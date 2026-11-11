@@ -17,6 +17,17 @@ namespace DisplayWeave
         public int ScalePercent { get; private set; }
         private string deviceId;
 
+        private DisplayMonitor() { }
+
+        // A display described by its values alone, so checks need not depend on the displays connected.
+        internal DisplayMonitor(string deviceName, Rectangle bounds, string deviceId)
+        {
+            DeviceName = deviceName;
+            Bounds = WorkingArea = bounds;
+            ScalePercent = 100;
+            this.deviceId = deviceId ?? String.Empty;
+        }
+
         // The monitor's device path, which stays the same when Windows renumbers the \.\DISPLAYn names; empty if unknown.
         // It identifies the monitor model and port, so it never goes into a diagnostic report.
         public string DeviceId

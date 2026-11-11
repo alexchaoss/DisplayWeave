@@ -131,7 +131,7 @@ namespace DisplayWeave
                 try
                 {
                     DisplayMonitor primary = DisplayMonitor.FromRectangle(new Rectangle(0, 0, 1, 1));
-                    int sameSize = DisplayMonitor.All().FindAll(delegate(DisplayMonitor m) { return m.Bounds.Size == primary.Bounds.Size; }).Count;
+                    List<DisplayMonitor> sameSize = DisplayMonitor.All().FindAll(delegate(DisplayMonitor m) { return m.DeviceId.Length > 0 && m.Bounds.Size == primary.Bounds.Size; });
                     using (RegionService service = new RegionService(directory))
                     {
                         ApplicationRule rule = Rule(@"C:\Apps\Game.exe", "GameWindow", ApplicationAction.MaximizeInRegion);
@@ -143,10 +143,10 @@ namespace DisplayWeave
                         Assert(service.RebindMonitor() == null && service.Layout.MonitorDevice == @"\\.\DISPLAY99", "The layout moved to a display of another size.");
                         service.Layout.MonitorWidth = primary.Bounds.Width;
                         string moved = service.RebindMonitor();
-                        if (sameSize == 1)
-                            Assert(moved != null && service.Layout.MonitorDevice == primary.DeviceName && rule.MonitorDevice == primary.DeviceName,
+                        if (sameSize.Count == 1)
+                            Assert(moved != null && service.Layout.MonitorDevice == sameSize[0].DeviceName && rule.MonitorDevice == sameSize[0].DeviceName,
                                 "The layout did not move to the only display of its size.");
-                        else Assert(moved == null, "The layout picked one of several displays of its size.");
+                        else Assert(moved == null, "The layout picked one of several displays of its size, or one without a device path.");
                         if (primary.DeviceId.Length > 0)
                         {
                             service.Layout.MonitorDevice = rule.MonitorDevice = @"\\.\DISPLAY99";
@@ -155,6 +155,49 @@ namespace DisplayWeave
                                 "The layout did not follow its monitor's device path.");
                         }
                     }
+                }
+                finally { Directory.Delete(directory, true); }
+            });
+            test("A graphics driver restart never moves the layout to Windows' placeholder display, and a layout moved there comes back", delegate
+            {
+                Rectangle size = new Rectangle(0, 0, 7680, 2160);
+                DisplayMonitor real = new DisplayMonitor(@"\\.\DISPLAY1", size, @"\\?\DISPLAY#TEST#1"), placeholder = new DisplayMonitor("WinDisc", size, "");
+                Func<string, string, int, DisplayMonitor[], DisplayMonitor> target = delegate(string device, string id, int width, DisplayMonitor[] monitors)
+                {
+                    return RegionService.RebindTarget(new List<DisplayMonitor>(monitors),
+                        new LayoutSettings { MonitorDevice = device, MonitorId = id, MonitorWidth = width, MonitorHeight = width == 0 ? 0 : 2160 });
+                };
+                Assert(target(@"\\.\DISPLAY1", real.DeviceId, 7680, new[] { placeholder }) == null, "The layout moved to the placeholder during a driver restart.");
+                Assert(target("WinDisc", "", 7680, new[] { real }) == real, "A layout left on the placeholder did not return to its monitor.");
+                Assert(target("WinDisc", "", 7680, new[] { placeholder }) == null, "The layout moved while only the placeholder was shown.");
+                Assert(target("WinDisc", "", 7680, new[] { real, new DisplayMonitor(@"\\.\DISPLAY2", new Rectangle(7680, 0, 7680, 2160), @"\\?\DISPLAY#TEST#2") }) == null,
+                    "A layout left on the placeholder picked one of two displays of its size.");
+                Assert(target(@"\\.\DISPLAY9", "", 0, new[] { real }) == null, "A layout saved before monitors were recorded moved.");
+                Assert(target(@"\\.\DISPLAY1", "", 7680, new[] { real }) == null, "A layout on a connected display moved.");
+                Assert(target(@"\\.\DISPLAY2", real.DeviceId, 3840, new[] { real }) == real, "The layout did not follow its monitor's device path.");
+            });
+            test("App rules an earlier version left on the placeholder display rejoin the layout's display", delegate
+            {
+                string directory = Path.Combine(Path.GetTempPath(), "DisplayWeave-placeholder-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(directory);
+                try
+                {
+                    string display;
+                    using (RegionService service = new RegionService(directory))
+                    {
+                        display = service.Layout.MonitorDevice;
+                        ApplicationRule left = Rule(@"C:\Apps\Game.exe", "GameWindow", ApplicationAction.BorderlessInRegion);
+                        left.MonitorDevice = "WinDisc"; left.ZoneId = service.Layout.Zones[0].Id; left.ProfileName = "Default";
+                        ApplicationRule otherProfile = Rule(@"C:\Apps\Other.exe", "OtherWindow", ApplicationAction.MaximizeInRegion);
+                        otherProfile.MonitorDevice = "WinDisc"; otherProfile.ProfileName = "Elsewhere";
+                        service.Rules.Put(left); service.Rules.Put(otherProfile);
+                        Assert(service.RebindMonitor() != null && left.MonitorDevice == display && otherProfile.MonitorDevice == "WinDisc" &&
+                            service.Layout.MonitorDevice == display, "The placeholder's rules did not rejoin the layout, or another profile's rule moved.");
+                        Assert(service.RebindMonitor() == null, "The rules were reported as moved twice.");
+                    }
+                    using (RegionService reloaded = new RegionService(directory))
+                        Assert(reloaded.Rules.Rules.Exists(delegate(ApplicationRule r) { return r.ExecutablePath == @"C:\Apps\Game.exe" && r.MonitorDevice == display; }),
+                            "The moved rule was not saved.");
                 }
                 finally { Directory.Delete(directory, true); }
             });

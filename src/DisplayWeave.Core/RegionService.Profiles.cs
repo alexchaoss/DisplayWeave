@@ -92,26 +92,57 @@ namespace DisplayWeave
         // the only display of the same size. Returns what moved, or null.
         public string RebindMonitor()
         {
-            if (String.IsNullOrEmpty(Layout.MonitorId)) return null;
-            List<DisplayMonitor> monitors = DisplayMonitor.All();
-            DisplayMonitor named = monitors.Find(delegate(DisplayMonitor m) { return Same(m.DeviceName, Layout.MonitorDevice); });
-            if (named != null && named.DeviceId == Layout.MonitorId) return null;
-            DisplayMonitor match = monitors.Find(delegate(DisplayMonitor m) { return m.DeviceId.Length > 0 && m.DeviceId == Layout.MonitorId; });
-            if (match == null && named == null)
+            DisplayMonitor match = RebindTarget(DisplayMonitor.All(), Layout);
+            string message;
+            if (match != null)
             {
-                List<DisplayMonitor> sameSize = monitors.FindAll(delegate(DisplayMonitor m) { return m.Bounds.Width == Layout.MonitorWidth && m.Bounds.Height == Layout.MonitorHeight; });
-                if (sameSize.Count == 1) match = sameSize[0];
+                message = "Windows renamed the layout's display " + Layout.MonitorDevice + " to " + match.DeviceName + "; the layout and its app rules moved with it.";
+                MoveRules(Layout.MonitorDevice, match.DeviceName);
+                Layout.MonitorDevice = match.DeviceName;
             }
-            if (match == null || Same(match.DeviceName, Layout.MonitorDevice)) return null;
-            string old = Layout.MonitorDevice;
-            Layout.MonitorDevice = match.DeviceName;
-            foreach (ApplicationRule rule in Rules.Rules)
-                if (rule.AppliesTo(Layout.ProfileName) && Same(rule.MonitorDevice, old)) rule.MonitorDevice = match.DeviceName;
-            string message = "Windows renamed the layout's display " + old + " to " + match.DeviceName + "; the layout and its app rules moved with it.";
+            else
+            {
+                // 1.1.5 and earlier moved rules onto the placeholder with the layout; moving the layout back by hand left them there.
+                if (Same(Layout.MonitorDevice, PlaceholderDisplay)) return null;
+                int moved = MoveRules(PlaceholderDisplay, Layout.MonitorDevice);
+                if (moved == 0) return null;
+                message = moved + (moved == 1 ? " app rule was" : " app rules were") + " left on " + PlaceholderDisplay +
+                    ", the display Windows shows while a graphics driver restarts; moved back to the layout's display " + Layout.MonitorDevice + ".";
+            }
             try { Save(); }
             catch (IOException ex) { message += " This could not be saved: " + ex.Message; }
             ActivityLog.Write(message);
             return message;
+        }
+
+        // Where the layout belongs when its display name no longer fits, or null to leave it. A display without a device
+        // path is never a target: while a graphics driver restarts, Windows shows only a placeholder (WinDisc) of the
+        // same size. A layout that 1.1.5 or earlier moved onto it has no device path to follow, so the size match brings
+        // it back; a layout saved before monitors were recorded has no size and stays.
+        internal static DisplayMonitor RebindTarget(List<DisplayMonitor> monitors, LayoutSettings layout)
+        {
+            string id = layout.MonitorId ?? String.Empty;
+            DisplayMonitor named = monitors.Find(delegate(DisplayMonitor m) { return Same(m.DeviceName, layout.MonitorDevice); });
+            if (named != null && named.DeviceId == id) return null;
+            DisplayMonitor match = id.Length == 0 ? null : monitors.Find(delegate(DisplayMonitor m) { return m.DeviceId == id; });
+            if (match == null && named == null)
+            {
+                List<DisplayMonitor> sameSize = monitors.FindAll(delegate(DisplayMonitor m)
+                    { return m.DeviceId.Length > 0 && m.Bounds.Width == layout.MonitorWidth && m.Bounds.Height == layout.MonitorHeight; });
+                if (sameSize.Count == 1) match = sameSize[0];
+            }
+            return match == null || Same(match.DeviceName, layout.MonitorDevice) ? null : match;
+        }
+
+        // Windows' stand-in display while no real one is attached; it has no device path.
+        private const string PlaceholderDisplay = "WinDisc";
+
+        private int MoveRules(string from, string to)
+        {
+            int moved = 0;
+            foreach (ApplicationRule rule in Rules.Rules)
+                if (rule.AppliesTo(Layout.ProfileName) && Same(rule.MonitorDevice, from)) { rule.MonitorDevice = to; moved++; }
+            return moved;
         }
 
         // Records which monitor the layout is for, so RebindMonitor can find it again.

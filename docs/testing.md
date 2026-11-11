@@ -4,6 +4,16 @@ Commands recorded below before October 10, 2026 use the old root-level script pa
 
 The virtual-display projection prototype and its evidence moved to the `prototype` branch on October 11, 2026. Entries below that mention prototype or projection checks record what was run at the time.
 
+## Placeholder display after a graphics driver crash (1.1.6, November 11, 2026)
+
+User report: after a graphics driver crash, two restarts and re-enabling the driver, DisplayWeave 1.1.5 handled no window. Its activity log showed the cause at 09:43: Windows briefly reported only its placeholder display `WinDisc` at the monitor's 7680 × 2160, `RegionService.RebindMonitor` took it for the only display of the layout's size and moved the layout and all five rules onto it, and `StampMonitor` saved its empty device path. After the restart `RebindMonitor` returned early on the empty monitor ID, and Save layout kept `WinDisc` because `LoadMonitors` preselects the not-connected entry. The user then chose `\\.\DISPLAY1` and re-saved two rules by hand; three Borderless rules stayed on `WinDisc`.
+
+- **Fix**: `RegionService.RebindTarget` never picks a display without a device path; a layout with an empty monitor ID whose display is gone takes the only real display of its saved size (a layout saved before monitors were recorded has no size and stays). `RebindMonitor` also moves the active profile's rules left on `WinDisc` to the layout's display.
+- Self-tests "A graphics driver restart never moves the layout to Windows' placeholder display, and a layout moved there comes back" (fake displays, so it runs without a crash) and "App rules an earlier version left on the placeholder display rejoin the layout's display"; the rename test now counts only displays with a device path.
+- Managed checks: layout 20, rules 77, automatic 14, lifecycle 34, all passing (x64 build of the working tree on `cd40bc8`).
+- The built engine loaded in Windows PowerShell 5.1 (thread DPI-aware) against scratchpad copies of the user's settings: the hand-fixed state moved the three remaining rules to `\\.\DISPLAY1`; the 09:43 state recreated in a copy (layout and rules on `WinDisc`, empty monitor ID) moved the layout and all five rules back and restored the monitor's device path. The user's own files were only read.
+- Not tested: a real driver crash, which needs one (the placeholder is reproduced only by fake displays), and the installed update.
+
 ## Layout and rule editing fixes (1.1.4, October 15, 2026)
 
 From an ECC feature review; the user asked for items 1 to 4 (unpin rather than retarget a split or merged region).
