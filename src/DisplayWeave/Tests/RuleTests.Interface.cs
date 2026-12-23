@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Windows.Forms;
 
 namespace DisplayWeave
 {
@@ -89,11 +91,69 @@ namespace DisplayWeave
             });
         }
 
-        private static System.Windows.Forms.Button FindButton(System.Windows.Forms.Control parent, string text)
+        // Presses keys in the shortcut dialog's box, as the keyboard's messages do, and says what they did.
+        private static void ShortcutDialogTests(Action<string, Action> test)
         {
-            foreach (System.Windows.Forms.Control control in parent.Controls)
+            test("Tab leaves the shortcut box, Esc closes its dialog, and Ctrl+Tab is still captured", delegate
             {
-                System.Windows.Forms.Button button = control as System.Windows.Forms.Button;
+                string reached = null, captured = null;
+                bool closedByEscape = true;
+                Queue<Action<Form>> steps = new Queue<Action<Form>>();
+                Action<Form, int> press = delegate(Form dialog, int key)
+                {
+                    PostMessage(dialog.ActiveControl.Handle, 0x0100, new IntPtr(key), IntPtr.Zero); // WM_KEYDOWN
+                };
+                steps.Enqueue(delegate(Form dialog)
+                {
+                    byte[] control = new byte[256];
+                    control[0x11] = 0x80;
+                    SetKeyboardState(control); // holds Ctrl
+                    press(dialog, 0x09); // Tab
+                });
+                steps.Enqueue(delegate(Form dialog)
+                {
+                    SetKeyboardState(new byte[256]);
+                    captured = dialog.ActiveControl.AccessibleName + ": " + dialog.ActiveControl.Text;
+                    press(dialog, 0x09);
+                });
+                steps.Enqueue(delegate(Form dialog)
+                {
+                    reached = dialog.ActiveControl.AccessibleName;
+                    dialog.SelectNextControl(dialog.ActiveControl, false, true, true, true); // back to the box
+                    press(dialog, 0x1B); // Esc
+                });
+                steps.Enqueue(delegate(Form dialog) { closedByEscape = false; dialog.Close(); });
+                using (System.Drawing.Font font = new System.Drawing.Font("Segoe UI", 9))
+                using (Timer timer = new Timer { Interval = 200 })
+                {
+                    timer.Tick += delegate
+                    {
+                        foreach (Form dialog in Application.OpenForms)
+                            if (dialog.Text == "Add a keyboard shortcut") { if (steps.Count > 0) steps.Dequeue()(dialog); break; }
+                    };
+                    timer.Start();
+                    Assert(ShortcutDialog.Ask(null, font, 3, new List<string> { "Default" }, new List<Shortcut>()) == null, "The cancelled dialog returned a shortcut.");
+                }
+                Assert(captured != null && captured.StartsWith("Shortcut keys") && captured.EndsWith(MainForm.Describe(new Shortcut { Modifiers = Shortcut.Control, Key = 0x09 })),
+                    "Ctrl+Tab was not captured: " + captured);
+                Assert(reached == "What it does", "Tab did not leave the box: " + reached);
+                Assert(closedByEscape, "Esc did not close the dialog.");
+            });
+            test("The shortcut box captures keys pressed with Ctrl or Alt, also Tab and Esc", delegate
+            {
+                foreach (Keys key in new[] { Keys.Tab, Keys.Escape, Keys.D1 })
+                    foreach (Keys modifier in new[] { Keys.Control, Keys.Alt })
+                        Assert(!ShortcutDialog.LeavesBox(key | modifier) && !ShortcutDialog.LeavesBox(key | modifier | Keys.Shift), modifier + " + " + key + " is not captured.");
+                Assert(!ShortcutDialog.LeavesBox(Keys.Return) && ShortcutDialog.LeavesBox(Keys.Tab | Keys.Shift),
+                    "Enter must stay in the box and Shift+Tab leave it.");
+            });
+        }
+
+        private static Button FindButton(Control parent, string text)
+        {
+            foreach (Control control in parent.Controls)
+            {
+                Button button = control as Button;
                 if (button != null && button.Text == text) return button;
                 button = FindButton(control, text);
                 if (button != null) return button;
@@ -108,7 +168,7 @@ namespace DisplayWeave
             while (!condition())
             {
                 if (DateTime.UtcNow > deadline) return false;
-                System.Windows.Forms.Application.DoEvents();
+                Application.DoEvents();
                 System.Threading.Thread.Sleep(20);
             }
             return true;
