@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 
@@ -22,6 +23,20 @@ namespace DisplayWeave
                     "The rule did not match the app's next run.");
                 Assert(!rule.Matches(new ApplicationIdentity { ExecutablePath = @"C:\Apps\Editor.exe", WindowClass = "HwndWrapper[Other.exe;;9b7e8a1c-0000-4d6e-8f00-1234567890ab]" }),
                     "The rule matched another window class.");
+            });
+            test("A program path of any length is read in full", delegate
+            {
+                using (Process self = Process.GetCurrentProcess())
+                {
+                    string expected = self.MainModule.FileName;
+                    // The first buffers are too small, the third lacks only the terminating null and the fourth just fits.
+                    foreach (int capacity in new[] { 1, 16, expected.Length, expected.Length + 1, 260, 32768 })
+                    {
+                        string path = FullscreenController.ExecutablePath(self.Handle, capacity);
+                        Assert(String.Equals(path, expected, StringComparison.OrdinalIgnoreCase), "Read with room for " + capacity + " characters: " + path + " instead of " + expected + ".");
+                    }
+                    Assert(FullscreenController.ExecutablePath(IntPtr.Zero) == null, "A process that cannot be read got a path.");
+                }
             });
             test("App rules list each app once: a browser's windows are one app, named after its program", delegate
             {

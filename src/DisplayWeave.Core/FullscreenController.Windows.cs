@@ -41,23 +41,37 @@ namespace DisplayWeave
             if (process == IntPtr.Zero) { error = "Cannot inspect this application; elevated or protected apps may deny access."; return false; }
             try
             {
-                StringBuilder path = new StringBuilder(32768);
-                uint length = (uint)path.Capacity;
+                string path = ExecutablePath(process);
                 long creation, exit, kernel, user;
                 bool wow64;
-                if (!QueryFullProcessImageName(process, 0, path, ref length) || !GetProcessTimes(process, out creation, out exit, out kernel, out user)
+                if (path == null || !GetProcessTimes(process, out creation, out exit, out kernel, out user)
                     || !IsWow64Process(process, out wow64))
                 { error = "Windows did not expose the application's identity or architecture."; return false; }
-                if (LauncherProcessProtection.IsExcludedExecutable(path.ToString()))
+                if (LauncherProcessProtection.IsExcludedExecutable(path))
                 { error = LauncherProcessProtection.RejectionMessage; return false; }
-                if (!folder && ShellProcessProtection.IsExcludedExecutable(path.ToString()))
+                if (!folder && ShellProcessProtection.IsExcludedExecutable(path))
                 { error = ShellProcessProtection.RejectionMessage; return false; }
                 identity = new ApplicationIdentity { Handle = handle, ProcessId = pid, CreationTime = creation,
-                    ExecutablePath = path.ToString(), WindowClass = cls, Is32Bit = !Environment.Is64BitOperatingSystem || wow64 };
+                    ExecutablePath = path, WindowClass = cls, Is32Bit = !Environment.Is64BitOperatingSystem || wow64 };
                 if (StoreAppIdentity.IsHost(identity.ExecutablePath)) identity.AppId = StoreAppIdentity.Read(handle);
                 return true;
             }
             finally { CloseHandle(process); }
+        }
+
+        // Every listed window's path is read on every tick, so the buffer starts at a usual path's size and only a longer
+        // path gets the largest one Windows allows. null when Windows does not tell.
+        internal static string ExecutablePath(IntPtr process, int capacity = 260)
+        {
+            const int longest = 32768, insufficientBuffer = 122;
+            while (true)
+            {
+                StringBuilder path = new StringBuilder(capacity);
+                uint length = (uint)capacity;
+                if (QueryFullProcessImageName(process, 0, path, ref length)) return path.ToString();
+                if (capacity >= longest || Marshal.GetLastWin32Error() != insufficientBuffer) return null;
+                capacity = longest;
+            }
         }
 
         private static bool TryReadWindowState(IntPtr handle, Rectangle monitor, HelperSession session,
