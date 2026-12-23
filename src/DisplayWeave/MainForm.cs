@@ -17,6 +17,7 @@ namespace DisplayWeave
         private readonly LayoutSettings settings;
         private readonly ApplicationRules rules;
         private readonly FullscreenController fullscreen;
+        internal RegionService Service { get { return service; } } // for the self-tests
         private readonly NotifyIcon trayIcon = new NotifyIcon();
         private readonly ContextMenuStrip trayMenu = new ContextMenuStrip();
         private ToolStripMenuItem trayPause;
@@ -89,6 +90,7 @@ namespace DisplayWeave
                 updateTimer.Start();
             }
             FormClosing += HandleFormClosing;
+            FormClosed += delegate { StopHandling(); };
         }
 
         // Shows an action's result; the engine message it produced counts as already shown.
@@ -231,6 +233,12 @@ namespace DisplayWeave
                 MessageBox.Show(this, notice + "\n\nYour edits are still open. Save successfully before exiting.", "Layout not saved", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
+        }
+
+        // Only once the window is really closed: Windows also asks to close it at sign-out, which another app can still
+        // cancel, and handling goes on then.
+        private void StopHandling()
+        {
             maximizeWatcher.Dispose();
             timer.Stop();
             service.Dispose();
