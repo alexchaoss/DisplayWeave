@@ -7,11 +7,14 @@ using System.Windows.Forms;
 // A stand-in app for tests\test-outside-fit.ps1: an ordinary window in a process of its own, which the engine handles
 // like any app (it never inspects its own process). That script builds it into test-results; it is never packaged.
 // Commands, one per line on standard input: "hang <ms>" stops reading messages for that long, "maximize",
-// "fullscreen" (borderless, covering its monitor), "screen" (reports the monitor it sees), and "exit" closes it.
+// "fullscreen" (borderless, covering its monitor), "screen" (reports the monitor it sees), "second" (opens another,
+// maximized window), "moves" (how often that one was moved or resized), and "exit" closes it.
 // Standard input closing also closes it, so a stopped test leaves no window behind.
 internal sealed class TargetWindow : Form
 {
     protected override bool ShowWithoutActivation { get { return true; } } // never takes focus from the user
+    private TargetWindow second;
+    private int moves;
 
     [STAThread]
     private static void Main(string[] args)
@@ -65,7 +68,22 @@ internal sealed class TargetWindow : Form
             Rectangle monitor = Screen.FromHandle(Handle).Bounds;
             Reply("screen " + monitor.X + " " + monitor.Y + " " + monitor.Width + " " + monitor.Height);
         }
+        else if (command == "second")
+        {
+            second = new TargetWindow { Text = "DisplayWeave second target", StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(200, 200, 640, 480) };
+            second.Show();
+            second.WindowState = FormWindowState.Maximized;
+            Reply("second " + second.Handle.ToInt64());
+        }
+        else if (command == "moves") Reply("moves " + second.moves);
         else Reply("unknown " + command);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        // WM_WINDOWPOSCHANGED, unless WINDOWPOS.flags has both SWP_NOSIZE and SWP_NOMOVE
+        if (m.Msg == 0x0047 && (Marshal.ReadInt32(m.LParam, 2 * IntPtr.Size + 16) & 0x0003) != 0x0003) moves++;
+        base.WndProc(ref m);
     }
 
     // False once the window is gone, for example closed by hand.

@@ -234,6 +234,14 @@ namespace DisplayWeave
                 Error = OutsideOnlyReason(target.WindowClass) ?? String.Empty });
         }
 
+        // A window whose process already has a helper session on another of its windows. The component confines only that
+        // one, so this window is fitted from outside even under a Force rule.
+        private bool SecondaryWindow(ApplicationIdentity window)
+        {
+            HelperSession session;
+            return sessions.TryGetValue(window.ProcessId, out session) && session.Target.Key != window.Key;
+        }
+
         private bool OutsideFitOnly(ApplicationIdentity target)
         {
             return failed.Contains(target.Key) || OutsideOnlyReason(target.WindowClass) != null;
@@ -264,11 +272,11 @@ namespace DisplayWeave
         }
 
         // A fitted window stays in its region under a MaximizeInRegion rule or automatic handling,
-        // or under a Force rule while its component is unavailable.
-        internal static bool KeepsMaximizedFit(RegionControlMode mode, bool componentFailed)
+        // or under a Force rule while the component does not handle it.
+        internal static bool KeepsMaximizedFit(RegionControlMode mode, bool withoutComponent)
         {
             return mode == RegionControlMode.Maximize || mode == RegionControlMode.Automatic ||
-                (mode == RegionControlMode.Force && componentFailed);
+                (mode == RegionControlMode.Force && withoutComponent);
         }
 
         // Windows no longer fitted by a rule or the automatic fallback go back to filling their monitor.
@@ -280,7 +288,7 @@ namespace DisplayWeave
                 {
                     ApplicationIdentity current;
                     string error;
-                    if (TryInspect(fit.Target.Handle, out current, out error) && current.Key == fit.Target.Key)
+                    if (Inspect(fit.Target.Handle, out current, out error) && current.Key == fit.Target.Key)
                     {
                         ApplicationRule rule = MatchingRule(rules, current, layout);
                         Rectangle region;
@@ -291,7 +299,7 @@ namespace DisplayWeave
                         if (rule != null && String.IsNullOrEmpty(rule.ZoneId) && !released.Contains(current.ProcessKey) &&
                             (rule.Action == ApplicationAction.ForceFullscreen || rule.Action == ApplicationAction.MaximizeInRegion))
                             mode = RegionControlMode.Automatic;
-                        if (fit.Styled ? mode == RegionControlMode.Borderless : KeepsMaximizedFit(mode, OutsideFitOnly(current))) continue;
+                        if (fit.Styled ? mode == RegionControlMode.Borderless : KeepsMaximizedFit(mode, SecondaryWindow(current) || OutsideFitOnly(current))) continue;
                         if (!ReturnToMonitor(fit)) continue; // not responding: tried again next tick
                     }
                 }
@@ -308,7 +316,7 @@ namespace DisplayWeave
             {
                 ApplicationIdentity current;
                 string error;
-                if (!TryInspect(fit.Target.Handle, out current, out error) || current.Key != fit.Target.Key)
+                if (!Inspect(fit.Target.Handle, out current, out error) || current.Key != fit.Target.Key)
                     ReleaseHost(fit); // a window the engine cannot inspect (its own, or gone) still needs its host torn down
                 else if (!ReturnToMonitor(fit))
                 {

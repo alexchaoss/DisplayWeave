@@ -28,6 +28,7 @@ namespace DisplayWeave
                 SavedRuleAndRegionTests(test, temporary);
                 ExclusionTests(test);
                 OutsideFitTests(test);
+                SessionTests(test);
                 ShellTests(test);
                 DiagnosticTests(test);
                 HandlingTests(test, temporary);
@@ -102,6 +103,8 @@ namespace DisplayWeave
             private struct NativeRect { public int Left, Top, Right, Bottom; }
 
             internal bool Zoomed { get { return IsZoomed(Handle); } }
+            // How often the window was moved or resized.
+            internal int Moves;
 
             internal Rectangle VisibleFrame
             {
@@ -125,6 +128,7 @@ namespace DisplayWeave
                     int flags = 2 * IntPtr.Size + 16; // WINDOWPOS.flags
                     Marshal.WriteInt32(m.LParam, flags, Marshal.ReadInt32(m.LParam, flags) | 0x0003); // SWP_NOSIZE | SWP_NOMOVE
                 }
+                else if (m.Msg == 0x0047 && (Marshal.ReadInt32(m.LParam, 2 * IntPtr.Size + 16) & 0x0003) != 0x0003) Moves++; // WM_WINDOWPOSCHANGED
                 base.WndProc(ref m);
             }
         }

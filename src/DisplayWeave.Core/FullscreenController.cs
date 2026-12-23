@@ -18,7 +18,8 @@ namespace DisplayWeave
         // administrators can change, because an elevated helper must not start from a user-writable folder.
         public static string HelperDirectory = AppDomain.CurrentDomain.BaseDirectory;
 
-        private readonly Dictionary<uint, HelperSession> sessions = new Dictionary<uint, HelperSession>();
+        // One per process. Internal so self-tests can add one whose helper is a stand-in.
+        internal readonly Dictionary<uint, HelperSession> sessions = new Dictionary<uint, HelperSession>();
         private readonly HashSet<string> failed = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<string> released = new HashSet<string>(StringComparer.Ordinal);
         private readonly AutomaticRegionPolicy automaticPolicy = new AutomaticRegionPolicy();
@@ -32,6 +33,9 @@ namespace DisplayWeave
         private readonly HashSet<string> faulted = new HashSet<string>(StringComparer.Ordinal);
         // Self-tests only: runs at the start of each window's handling, so a test can make one app fail.
         internal Action<ApplicationIdentity> FaultForTests;
+        internal delegate bool WindowInspector(IntPtr handle, out ApplicationIdentity identity, out string error);
+        // Reads a fitted window again on later ticks. Self-tests replace it, because TryInspect refuses this process's own windows.
+        internal WindowInspector Inspect = TryInspect;
 
         private DateTime nextAutomaticLaunch = DateTime.MinValue;
         private bool disposed;
@@ -162,7 +166,7 @@ namespace DisplayWeave
                     if (existing != null && existing.AwaitingExitOutput) continue;
                     // Native hooks target one main window per process; never retarget a secondary window implicitly.
                     // It is fitted from outside instead, and the main window's session is left untouched.
-                    bool secondary = existing != null && existing.Target.Key != identity.Key;
+                    bool secondary = SecondaryWindow(identity);
                     if (secondary) existing = null;
                     ApplicationRule rule = MatchingRule(rules, identity, layout);
                     Rectangle region;
