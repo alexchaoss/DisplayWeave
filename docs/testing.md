@@ -6,7 +6,7 @@ The virtual-display projection prototype and its evidence moved to the `prototyp
 
 ## Bug review fixes and less work per tick (1.1.7, December 23, 2026)
 
-From a review of `5290ade` (1.1.6), at the user's request; one commit per item, `e84d403` to `214adf4`. Everything below ran in a Linux cloud container: the C# sources compiled with Mono's `mcs` against Wine Mono's assemblies (x64) and run under Wine 9.0 on a 3840 × 1080 virtual desktop, with owned stand-in windows. **None of it has run on Windows yet, and no real app, game, monitor or hardware input was used.**
+From a review of `5290ade` (1.1.6), at the user's request; one commit per item, `e84d403` to `214adf4`. The table and timings come from a Linux cloud container: the C# sources compiled with Mono's `mcs` against Wine Mono's assemblies (x64) and run under Wine 9.0 on a 3840 × 1080 virtual desktop, with owned stand-in windows. CI then built and checked it on Windows. **No real app, game, monitor or hardware input was used.**
 
 | Fix | Evidence besides its self-tests |
 | --- | --- |
@@ -20,10 +20,11 @@ From a review of `5290ade` (1.1.6), at the user's request; one commit per item, 
 | Tab, Shift+Tab and Esc were captured in the shortcut dialog | Self-test only (posted key messages in the real dialog) |
 
 - **Self-tests**: 19 new ones in the rules report. Each fix's test was also run against the code with that fix taken out, and failed there. For the four changes below, the tests check that results stay the same; only the exit test measures time.
-- **Managed checks**: layout 20, rules 96, automatic 14, lifecycle 32 of 34. The two lifecycle failures ("Updates install only a setup whose checksum carries a release-key signature" and "A release key is pinned...") are the same on 1.1.6: Wine Mono does not implement the Windows key API they use.
+- **CI on Windows** ([run 51347277127](https://github.com/alexchaoss/DisplayWeave/actions/runs/51347277127), `84382b2`, Windows Server 2022 and 2025): layout 20, rules 96, automatic 14, lifecycle 34, all passing; native build, policy (233) and IPC on x64 and x86, package, setup build and the setup's end-to-end checks pass. The first run (`a44e20d`) failed on Server 2022 in one new test: the second window was back at its maximized place, 8 pixels past the work area on each side, but the visible frame Windows reported included that border. `84382b2` changes the test to accept the window's own bounds with such a border; the app is unchanged.
+- **Managed checks under Wine**: layout 20, rules 96, automatic 14, lifecycle 32 of 34. The two lifecycle failures ("Updates install only a setup whose checksum carries a release-key signature" and "A release key is pinned...") are the same on 1.1.6: Wine Mono does not implement the Windows key API they use.
 - **Less work**: program paths read into a small buffer, window-class patterns only tried where they can match, displays and shell processes looked up once per tick. Listing seven windows and one tick took 11.5 instead of 16.0 ms (best of repeated runs, Wine). Exiting stops all helpers together: five that do not answer took 3.0 s one after another and now share one wait of 0.6 s.
 - `tests/test-outside-fit.ps1` has two new scenarios (a window hidden for a while, a second window under Force). The script was only checked for syntax and its stand-in driven by hand; **it has not been run.**
-- Not tested: the Windows build, native helpers and setup of these commits; a real sign-out, remote session, second monitor, or antivirus block. In repeated runs the display change itself sometimes hung inside Wine, with 1.1.6 too; the backtrace showed two threads waiting inside Wine's display code.
+- Not tested: the fixes on a Windows desktop with real apps; a real sign-out, remote session, second monitor, or antivirus block. In repeated runs the display change itself sometimes hung inside Wine, with 1.1.6 too; the backtrace showed two threads waiting inside Wine's display code.
 
 ## Placeholder display after a graphics driver crash (1.1.6, November 11, 2026)
 
