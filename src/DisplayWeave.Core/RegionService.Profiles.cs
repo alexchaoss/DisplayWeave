@@ -30,14 +30,16 @@ namespace DisplayWeave
             string path = ProfilePath(name);
             if (!File.Exists(path)) return "There is no layout profile named " + name + ".";
             LayoutSettings next = LayoutSettings.Load(path);
-            Write(delegate { StampMonitor(); Layout.Save(ProfilePath(Layout.ProfileName)); });
+            Write(delegate { LayoutToSave().Save(ProfilePath(Layout.ProfileName)); });
             LayoutSettings previous = new LayoutSettings();
             previous.CopyFrom(Layout);
+            LayoutFit previousFit = fit;
             bool wasPaused = Engine.Paused;
             Engine.Pause();
             try
             {
                 Layout.CopyFrom(next);
+                fit = new LayoutFit();
                 Layout.ProfileName = name;
                 RebindMonitor();
                 SaveLayout();
@@ -46,6 +48,7 @@ namespace DisplayWeave
             {
                 // The previous profile stays in use and handling goes on as before: a failed save must not leave every app unhandled.
                 Layout.CopyFrom(previous);
+                fit = previousFit;
                 try { SaveLayout(); }
                 catch (IOException) { }
                 if (!wasPaused) Engine.Resume();
@@ -66,7 +69,8 @@ namespace DisplayWeave
             if (!LayoutSettings.ValidProfileName(name))
                 return "Use up to 32 letters, digits, spaces, hyphens or underscores, starting with a letter or digit.";
             if (Profiles().Exists(delegate(string n) { return Same(n, name); })) return "A layout profile named " + name + " already exists.";
-            Write(delegate { StampMonitor(); Layout.Save(ProfilePath(Layout.ProfileName)); });
+            Write(delegate { LayoutToSave().Save(ProfilePath(Layout.ProfileName)); });
+            PinsEdited(); // the copy has the regions as they are shown now
             foreach (ApplicationRule rule in Rules.Rules.ToArray())
                 if (Same(rule.ProfileName, Layout.ProfileName) && Rules.Rules.Count < 512)
                     Rules.Rules.Add(new ApplicationRule { ExecutablePath = rule.ExecutablePath, WindowClass = rule.WindowClass, AppId = rule.AppId,
@@ -143,16 +147,6 @@ namespace DisplayWeave
             foreach (ApplicationRule rule in Rules.Rules)
                 if (rule.AppliesTo(Layout.ProfileName) && Same(rule.MonitorDevice, from)) { rule.MonitorDevice = to; moved++; }
             return moved;
-        }
-
-        // Records which monitor the layout is for, so RebindMonitor can find it again.
-        private void StampMonitor()
-        {
-            DisplayMonitor monitor = DisplayMonitor.Find(Layout.MonitorDevice);
-            if (monitor == null) return;
-            Layout.MonitorId = monitor.DeviceId;
-            Layout.MonitorWidth = monitor.Bounds.Width;
-            Layout.MonitorHeight = monitor.Bounds.Height;
         }
 
         private string ProfilePath(string name)

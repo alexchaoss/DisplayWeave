@@ -106,6 +106,7 @@ namespace DisplayWeave
         {
             // End numeric editing first: a freshly typed grid step must be saved too.
             ValidateChildren();
+            if (layoutDirty) service.KeepFit(); // this saves the pending layout edits too
             string message;
             bool saved = true;
             try { message = action(); }
@@ -123,7 +124,7 @@ namespace DisplayWeave
         private void RestoreAll()
         {
             // A pause chosen while waiting for the display stays: nothing resumes by itself when it returns.
-            displayWait = Rectangle.Empty;
+            displayWait = displayReview = Rectangle.Empty;
             Report(service.Pause());
         }
 
@@ -192,7 +193,8 @@ namespace DisplayWeave
             ticking = true;
             try
             {
-                if (!displayWait.IsEmpty) ResumeWhenDisplayReturns();
+                if (layoutDirty || !fullscreen.Paused) displayReview = Rectangle.Empty; // edited, or resumed at this size
+                if (!displayWait.IsEmpty || !displayReview.IsEmpty) ResumeWhenDisplayReturns();
                 // The engine isolates each app's errors; one that still escapes affects every app, so handling
                 // pauses. It must not end DisplayWeave or raise a dialog every tick.
                 try { service.Tick(); }

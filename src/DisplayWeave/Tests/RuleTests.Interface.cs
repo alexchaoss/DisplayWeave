@@ -11,6 +11,21 @@ namespace DisplayWeave
 
         private static void InterfaceTests(Action<string, Action> test)
         {
+            test("A display change pauses handling until the display is back, unless the user paused it", delegate
+            {
+                InSettingsWindow(delegate(MainForm window)
+                {
+                    FullscreenController engine = window.Service.Engine;
+                    SendMessage(window.Handle, 0x007E, IntPtr.Zero, IntPtr.Zero); // WM_DISPLAYCHANGE; the display is as it was
+                    Assert(engine.Paused, "A display change did not pause handling.");
+                    Assert(WaitFor(delegate { return !engine.Paused; }), "Handling did not resume although the display is back.");
+                    SendMessage(window.Handle, 0x007E, IntPtr.Zero, IntPtr.Zero);
+                    window.PauseFullscreenRules(); // the user's own pause
+                    DateTime end = DateTime.UtcNow.AddMilliseconds(2500); // two ticks of a window in the tray
+                    WaitFor(delegate { return DateTime.UtcNow > end; });
+                    Assert(engine.Paused, "Handling resumed although the user had paused it.");
+                });
+            });
             test("Handling goes on when a sign-out is cancelled, and stops when the session ends", delegate
             {
                 InSettingsWindow(delegate(MainForm window)
@@ -36,6 +51,19 @@ namespace DisplayWeave
                     Assert(!handles() && ActivityLog.Tail(1)[0].EndsWith("DisplayWeave exited."), "The end of the session did not stop handling.");
                 });
             });
+        }
+
+        // Lets the window's timer run until the condition holds, for up to five seconds.
+        private static bool WaitFor(Func<bool> condition)
+        {
+            DateTime deadline = DateTime.UtcNow.AddSeconds(5);
+            while (!condition())
+            {
+                if (DateTime.UtcNow > deadline) return false;
+                System.Windows.Forms.Application.DoEvents();
+                System.Threading.Thread.Sleep(20);
+            }
+            return true;
         }
 
         private static void InSettingsWindow(Action<MainForm> body, Action<string> prepare = null)

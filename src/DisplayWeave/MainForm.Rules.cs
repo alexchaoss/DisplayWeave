@@ -261,6 +261,7 @@ namespace DisplayWeave
         private void ApplySavedRules()
         {
             if (!displayWait.IsEmpty) { ReportDisplayWait(); return; }
+            service.KeepFit();
             RunSaving(service.ApplySavedRules, false);
         }
 

@@ -75,25 +75,31 @@ namespace DisplayWeave
         public string SaveLayout()
         {
             string unpinned = null;
-            Write(delegate { StampMonitor(); Layout.Save(LayoutPath); unpinned = UnpinMissingRegions(); if (unpinned != null) Rules.Save(RulesPath); });
+            Write(delegate
+            {
+                LayoutSettings saved = LayoutToSave();
+                saved.Save(LayoutPath);
+                unpinned = UnpinMissingRegions(saved);
+                if (unpinned != null) Rules.Save(RulesPath);
+            });
             return unpinned;
         }
 
         public void Save()
         {
-            Write(delegate { StampMonitor(); Layout.Save(LayoutPath); UnpinMissingRegions(); Rules.Save(RulesPath); });
+            Write(delegate { LayoutSettings saved = LayoutToSave(); saved.Save(LayoutPath); UnpinMissingRegions(saved); Rules.Save(RulesPath); });
         }
 
         // Splitting or merging regions gives them new identities. The active profile's Force and Maximize rules pinned to a
         // region that is gone then use the region the app is in; Borderless and Centered need a region, so they wait for one.
         // Saving normalizes the layout first, so this runs after it.
-        private string UnpinMissingRegions()
+        private string UnpinMissingRegions(LayoutSettings saved)
         {
             int unpinned = 0, waiting = 0;
             foreach (ApplicationRule rule in Rules.Rules)
             {
                 if (String.IsNullOrEmpty(rule.ZoneId) || !Same(rule.ProfileName, Layout.ProfileName) ||
-                    Layout.Zones.Exists(delegate(Zone zone) { return zone.Id == rule.ZoneId; })) continue;
+                    saved.Zones.Exists(delegate(Zone zone) { return zone.Id == rule.ZoneId; })) continue;
                 if (rule.Action == ApplicationAction.ForceFullscreen || rule.Action == ApplicationAction.MaximizeInRegion) { rule.ZoneId = null; unpinned++; }
                 else if (rule.Action != ApplicationAction.Ignore) waiting++;
             }
