@@ -28,12 +28,18 @@ namespace DisplayWeave
                 SavedRuleAndRegionTests(test, temporary);
                 ExclusionTests(test);
                 OutsideFitTests(test);
+                SessionTests(test);
+                StopTests(test);
                 ShellTests(test);
                 DiagnosticTests(test);
                 HandlingTests(test, temporary);
                 IdentityTests(test);
                 RecoveryTests(test);
                 EditingTests(test);
+                FittingTests(test);
+                InterfaceTests(test);
+                UpdateTests(test);
+                ShortcutDialogTests(test);
             }
             finally
             {
@@ -60,6 +66,10 @@ namespace DisplayWeave
 
         private struct TestRect { public int Left, Top, Right, Bottom; }
         [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr handle, int index);
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetWindowLongPtr(IntPtr handle, int index, IntPtr value);
+        [DllImport("user32.dll")] private static extern bool SetKeyboardState(byte[] keys); // of this thread only
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr SendMessage(IntPtr handle, int message, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr handle, int message, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr handle, out TestRect rect);
         [DllImport("user32.dll")] private static extern IntPtr GetParent(IntPtr handle);
         [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr handle);
@@ -102,6 +112,8 @@ namespace DisplayWeave
             private struct NativeRect { public int Left, Top, Right, Bottom; }
 
             internal bool Zoomed { get { return IsZoomed(Handle); } }
+            // How often the window was moved or resized.
+            internal int Moves;
 
             internal Rectangle VisibleFrame
             {
@@ -125,6 +137,7 @@ namespace DisplayWeave
                     int flags = 2 * IntPtr.Size + 16; // WINDOWPOS.flags
                     Marshal.WriteInt32(m.LParam, flags, Marshal.ReadInt32(m.LParam, flags) | 0x0003); // SWP_NOSIZE | SWP_NOMOVE
                 }
+                else if (m.Msg == 0x0047 && (Marshal.ReadInt32(m.LParam, 2 * IntPtr.Size + 16) & 0x0003) != 0x0003) Moves++; // WM_WINDOWPOSCHANGED
                 base.WndProc(ref m);
             }
         }

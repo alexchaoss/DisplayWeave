@@ -152,7 +152,7 @@ namespace DisplayWeave
             if (fullscreen.LastInternalError.Length > 0) details += "\r\n\r\nLast app handling error (for a bug report):\r\n" + fullscreen.LastInternalError;
             if (status.Text != details) status.Text = details;
             if (trayPause != null) trayPause.Text = fullscreen.Paused ? "Resume region handling" : "Pause region handling";
-            if (saveLayout != null) saveLayout.Text = displayWait.IsEmpty ? "Save layout" : "Use this display size";
+            if (saveLayout != null) saveLayout.Text = displayWait.IsEmpty ? "Save layout" : UseThisSize;
             if (Visible && pages.SelectedTab == statusPage)
             {
                 // The list only displays state; a problem showing it must not reach handling.

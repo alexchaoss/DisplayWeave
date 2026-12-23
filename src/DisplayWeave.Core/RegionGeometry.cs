@@ -9,11 +9,16 @@ namespace DisplayWeave
     {
         public static bool TryResolveLayout(LayoutSettings layout, out List<Rectangle> regions)
         {
+            DisplayMonitor display;
+            return TryResolveLayout(layout, out regions, out display);
+        }
+
+        internal static bool TryResolveLayout(LayoutSettings layout, out List<Rectangle> regions, out DisplayMonitor display)
+        {
             regions = null;
-            if (layout == null) return false;
-            DisplayMonitor selected = DisplayMonitor.Find(layout.MonitorDevice);
-            return selected != null && TryResolveLayoutInArea(layout.Zones,
-                layout.UseWorkArea ? selected.WorkingArea : selected.Bounds, out regions);
+            display = layout == null ? null : DisplayMonitor.Find(layout.MonitorDevice);
+            return display != null && TryResolveLayoutInArea(layout.Zones,
+                layout.UseWorkArea ? display.WorkingArea : display.Bounds, out regions);
         }
 
         internal static bool TryResolveLayoutInArea(IList<Zone> zones, Rectangle area, out List<Rectangle> regions)
@@ -30,12 +35,20 @@ namespace DisplayWeave
         public static bool TryResolveRegion(ApplicationRule rule, LayoutSettings layout, out Rectangle region)
         {
             region = Rectangle.Empty;
-            if (rule == null || layout == null) return false;
-            if (!String.Equals(rule.MonitorDevice, layout.MonitorDevice, StringComparison.OrdinalIgnoreCase)) return false;
-            DisplayMonitor selected = DisplayMonitor.Find(rule.MonitorDevice);
-            if (selected == null) return false;
-            return TryResolveRegionInArea(rule.ZoneId, layout.Zones,
-                layout.UseWorkArea ? selected.WorkingArea : selected.Bounds, out region);
+            List<Rectangle> regions;
+            return rule != null && TryResolveLayout(layout, out regions) && TryFindRegion(rule, layout, regions, out region);
+        }
+
+        // The rule's region among those TryResolveLayout found for this layout. Resolving looks up the displays and
+        // validates the whole layout, so a tick does it once and then only looks each rule's region up.
+        internal static bool TryFindRegion(ApplicationRule rule, LayoutSettings layout, IList<Rectangle> regions, out Rectangle region)
+        {
+            region = Rectangle.Empty;
+            if (rule == null || !String.Equals(rule.MonitorDevice, layout.MonitorDevice, StringComparison.OrdinalIgnoreCase)) return false;
+            int index = layout.Zones.FindIndex(delegate(Zone zone) { return String.Equals(zone.Id, rule.ZoneId, StringComparison.Ordinal); });
+            if (index < 0) return false;
+            region = regions[index];
+            return true;
         }
 
         // Resolve without repairing or rewriting IDs. Even a valid normalized

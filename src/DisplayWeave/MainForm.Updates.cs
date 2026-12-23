@@ -17,6 +17,8 @@ namespace DisplayWeave
         private ToolStripMenuItem trayUpdate, trayGoBack;
         private readonly DateTime started = DateTime.UtcNow;
         private bool healthMarked;
+        internal string UpdateNotice { get { return updateNotice; } } // for the self-tests
+        internal DateTime NextUpdateCheck { get { return nextUpdateCheck; } }
 
         // An installed copy runs from versions\<version>\; the folder name is the version current.json names.
         private static string InstalledVersion { get { return Path.GetFileName(Path.GetDirectoryName(Application.ExecutablePath)); } }
@@ -49,7 +51,7 @@ namespace DisplayWeave
             worker.Start();
         }
 
-        private void UpdateDownloaded(string setup, string version, string problem)
+        internal void UpdateDownloaded(string setup, string version, string problem)
         {
             checkingForUpdate = false;
             updateNotice = problem != null ? "Update check failed: " + problem : "";
@@ -89,7 +91,15 @@ namespace DisplayWeave
                 }
             }
             catch (System.ComponentModel.Win32Exception ex) { updateNotice = "Could not start the DisplayWeave " + updateVersion + " setup: " + ex.Message; }
-            catch (IOException ex) { updateNotice = "Could not open the DisplayWeave " + updateVersion + " setup: " + ex.Message; nextUpdateCheck = DateTime.UtcNow; }
+            catch (IOException ex) { SetupNotOpened(ex, DateTime.UtcNow); }
+            // Antivirus software or changed permissions refuse the next download too, so it is not tried every minute.
+            catch (UnauthorizedAccessException ex) { SetupNotOpened(ex, DateTime.UtcNow.AddHours(1)); }
+        }
+
+        private void SetupNotOpened(Exception ex, DateTime nextCheck)
+        {
+            updateNotice = "Could not open the DisplayWeave " + updateVersion + " setup: " + ex.Message + " It is downloaded again at the next check.";
+            nextUpdateCheck = nextCheck;
         }
 
         // Tells the launcher this version works: after a minute of running, or on a clean exit. Without it, two

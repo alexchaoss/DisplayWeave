@@ -79,6 +79,70 @@ namespace DisplayWeave
                 }
                 finally { Directory.Delete(directory, true); }
             });
+            test("A borderless window that is hidden for now still gets its title bar back", delegate
+            {
+                InBorderlessWindow(delegate(string directory, ApplicationIdentity game, ApplicationRules rules, LayoutSettings layout)
+                {
+                    WindowCandidate[] shown = { new WindowCandidate { Handle = game.Handle, Title = "Game", Identity = game } }, hidden = new WindowCandidate[0];
+                    string journal = Path.Combine(directory, "borderless.journal");
+                    long style = WindowStyle(game.Handle, -16);
+                    Rectangle original = WindowBounds(game.Handle);
+                    Action<string> restored = delegate(string when)
+                    {
+                        System.Windows.Forms.Application.DoEvents();
+                        Assert(WindowStyle(game.Handle, -16) == style && WindowBounds(game.Handle) == original,
+                            when + ", the title bar or place did not come back: " + WindowBounds(game.Handle) + " instead of " + original + ".");
+                        Assert(!File.Exists(journal), when + ", the journal kept a restored window.");
+                    };
+                    using (FullscreenController controller = new FullscreenController())
+                    {
+                        controller.UseDataDirectory(directory);
+                        controller.Tick(shown, rules, layout);
+                        for (int i = 0; i < 3; i++) controller.Tick(hidden, rules, layout);
+                        Assert(WindowStyle(game.Handle, -16) != style && BorderlessJournal.Read(journal).Count == 1 && controller.HasExpandedApp,
+                            "A borderless window was forgotten as soon as it was hidden.");
+                        controller.Pause();
+                        restored("After a pause while hidden");
+                        controller.Resume();
+                        controller.Tick(shown, rules, layout);
+                        Assert(WindowStyle(game.Handle, -16) != style, "The window was not shown borderless again.");
+                        controller.Tick(hidden, new ApplicationRules(), layout);
+                        restored("After its rule was removed while hidden");
+                    }
+                });
+            });
+            test("A borderless window that is hidden at the next start is taken over, and a reused handle is left alone", delegate
+            {
+                InBorderlessWindow(delegate(string directory, ApplicationIdentity game, ApplicationRules rules, LayoutSettings layout)
+                {
+                    string journal = Path.Combine(directory, "borderless.journal");
+                    long style = WindowStyle(game.Handle, -16), border = style & 0x00C40000L;
+                    Rectangle original = WindowBounds(game.Handle);
+                    // As a run that stopped without restoring the window leaves it.
+                    BorderlessJournal entry = new BorderlessJournal { Handle = game.Handle, ProcessId = game.ProcessId, CreationTime = game.CreationTime,
+                        RemovedStyle = border, OriginalBounds = original, ExecutablePath = game.ExecutablePath };
+                    Action leaveBorderless = delegate { SetWindowLongPtr(game.Handle, -16, new IntPtr(style & ~border)); BorderlessJournal.Write(journal, BorderlessJournal.Format(new[] { entry })); };
+                    leaveBorderless();
+                    using (FullscreenController controller = new FullscreenController())
+                    {
+                        controller.UseDataDirectory(directory);
+                        Assert(BorderlessJournal.Read(journal).Count == 1, "The next start dropped a hidden borderless window.");
+                        controller.Tick(new WindowCandidate[0], new ApplicationRules(), layout);
+                        System.Windows.Forms.Application.DoEvents();
+                        Assert(WindowStyle(game.Handle, -16) == style && !File.Exists(journal), "The next start did not give a hidden window its title bar back.");
+                    }
+                    leaveBorderless();
+                    BorderlessJournal.RestoreAll(journal);
+                    System.Windows.Forms.Application.DoEvents();
+                    Assert(WindowStyle(game.Handle, -16) == style && !File.Exists(journal), "An unexpected error left a hidden window without its title bar.");
+                    entry.CreationTime++; // the handle and process ID now belong to a later process
+                    leaveBorderless();
+                    BorderlessJournal.RestoreAll(journal);
+                    using (FullscreenController controller = new FullscreenController()) controller.UseDataDirectory(directory);
+                    System.Windows.Forms.Application.DoEvents();
+                    Assert(WindowStyle(game.Handle, -16) == (style & ~border) && !File.Exists(journal), "A window of another process was changed.");
+                });
+            });
             test("Holding Shift while maximizing leaves the window filling its display until it is restored", delegate
             {
                 using (RefusingWindow window = new RefusingWindow())
@@ -177,6 +241,33 @@ namespace DisplayWeave
                 }
                 finally { ActivityLog.Open(null); if (Directory.Exists(directory)) Directory.Delete(directory, true); }
             });
+        }
+
+        // Runs a test on a window of this process that is never shown, as its app hid it, with a Borderless in region rule
+        // for it and an empty data folder.
+        private static void InBorderlessWindow(Action<string, ApplicationIdentity, ApplicationRules, LayoutSettings> body)
+        {
+            string directory = Path.Combine(Path.GetTempPath(), "DisplayWeave-hidden-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                using (System.Windows.Forms.Form window = new System.Windows.Forms.Form { StartPosition = System.Windows.Forms.FormStartPosition.Manual,
+                    Bounds = new Rectangle(100, 100, 800, 600) })
+                {
+                    DisplayMonitor primary = DisplayMonitor.FromRectangle(new Rectangle(0, 0, 1, 1));
+                    LayoutSettings layout = new LayoutSettings { MonitorDevice = primary.DeviceName };
+                    ApplicationIdentity game;
+                    string error;
+                    Assert(FullscreenController.TryIdentify(window.Handle, out game, out error), "The test window could not be read: " + error);
+                    ApplicationRules rules = new ApplicationRules();
+                    ApplicationRule rule = Rule(game.ExecutablePath, game.WindowClass, ApplicationAction.BorderlessInRegion);
+                    rule.MonitorDevice = primary.DeviceName; rule.ZoneId = layout.Zones[0].Id;
+                    rules.Rules.Add(rule);
+                    System.Windows.Forms.Application.DoEvents();
+                    body(directory, game, rules, layout);
+                }
+            }
+            finally { Directory.Delete(directory, true); }
         }
     }
 }

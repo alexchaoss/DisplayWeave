@@ -153,6 +153,37 @@ namespace DisplayWeave
                 zones = LayoutSettings.Preset(0); zones[1].Height = 0;
                 Assert(!RegionGeometry.TryResolveRegionInArea(zones[0].Id, zones, area, out resolved), "Zero-area geometry was expanded instead of rejected.");
             });
+            test("A rule's region is the same looked up among the layout's regions as resolved by itself", delegate
+            {
+                foreach (bool workArea in new[] { true, false })
+                    for (int preset = 0; preset < 4; preset++)
+                    {
+                        LayoutSettings layout = new LayoutSettings { MonitorDevice = DisplayMonitor.FromRectangle(new Rectangle(0, 0, 1, 1)).DeviceName,
+                            UseWorkArea = workArea, Zones = LayoutSettings.Preset(preset) };
+                        List<Rectangle> regions;
+                        Rectangle found, resolved;
+                        Assert(RegionGeometry.TryResolveLayout(layout, out regions) && regions.Count == layout.Zones.Count, "Preset " + preset + " was not resolved.");
+                        ApplicationRule rule = Rule(@"C:\Apps\Editor.exe", "EditorWindow", ApplicationAction.MaximizeInRegion);
+                        rule.MonitorDevice = layout.MonitorDevice.ToLowerInvariant();
+                        for (int i = 0; i < regions.Count; i++)
+                        {
+                            rule.ZoneId = layout.Zones[i].Id;
+                            Assert(RegionGeometry.TryFindRegion(rule, layout, regions, out found) && RegionGeometry.TryResolveRegion(rule, layout, out resolved) &&
+                                found == regions[i] && resolved == regions[i], "Region " + (i + 1) + " of preset " + preset + " differs.");
+                        }
+                        foreach (string missing in new[] { null, "", layout.Zones[0].Id.ToUpperInvariant() + "x" })
+                        {
+                            rule.ZoneId = missing;
+                            Assert(!RegionGeometry.TryFindRegion(rule, layout, regions, out found) && !RegionGeometry.TryResolveRegion(rule, layout, out resolved) &&
+                                found.IsEmpty && resolved.IsEmpty, "A rule without a region of the layout got one.");
+                        }
+                        rule.ZoneId = layout.Zones[0].Id; rule.MonitorDevice = @"\\.\DISPLAY77";
+                        Assert(!RegionGeometry.TryFindRegion(rule, layout, regions, out found) && !RegionGeometry.TryResolveRegion(rule, layout, out resolved) &&
+                            !RegionGeometry.TryFindRegion(null, layout, regions, out found), "A rule for another display got a region.");
+                        rule.MonitorDevice = layout.MonitorDevice; layout.Zones[1].Width = 0;
+                        Assert(!RegionGeometry.TryResolveRegion(rule, layout, out resolved), "An invalid layout gave a rule a region.");
+                    }
+            });
             test("Virtual monitor layout includes every cell at negative coordinates", delegate
             {
                 List<Zone> zones = LayoutSettings.Preset(3);

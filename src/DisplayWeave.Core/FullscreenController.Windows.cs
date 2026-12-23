@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -10,43 +11,74 @@ namespace DisplayWeave
     {
         public static bool TryInspect(IntPtr handle, out ApplicationIdentity identity, out string error)
         {
+            return TryInspect(handle, null, out identity, out error);
+        }
+
+        // shellProcesses: ShellProcessIds read just before, for a caller that inspects many windows; null reads them now.
+        internal static bool TryInspect(IntPtr handle, HashSet<uint> shellProcesses, out ApplicationIdentity identity, out string error)
+        {
             identity = null;
             error = String.Empty;
             uint pid;
             if (handle == IntPtr.Zero || !IsWindow(handle) || !IsWindowVisible(handle) || GetAncestor(handle, 2) != handle ||
                 GetWindow(handle, 4) != IntPtr.Zero || GetWindowThreadProcessId(handle, out pid) == 0)
             { error = "Select a visible application main window."; return false; }
-            if (pid == OwnProcessId || pid <= 4)
+            if (pid == OwnProcessId)
             { error = "Select another application."; return false; }
+            return TryIdentify(handle, out identity, out error, shellProcesses);
+        }
+
+        // Also reads a window that is hidden or owned by another one for now: DisplayWeave may still owe it its title bar.
+        internal static bool TryIdentify(IntPtr handle, out ApplicationIdentity identity, out string error, HashSet<uint> shellProcesses = null)
+        {
+            identity = null;
+            error = String.Empty;
+            uint pid;
+            if (GetWindowThreadProcessId(handle, out pid) == 0) { error = "This window is closed."; return false; }
+            if (pid <= 4) { error = "Select another application."; return false; }
             StringBuilder className = new StringBuilder(256);
             GetClassName(handle, className, className.Capacity);
             string cls = className.ToString();
             // A folder window may run in the shell's process; it is only ever moved from outside, never hooked.
             bool folder = ShellProcessProtection.IsFolderWindow(cls);
-            if (!folder && (ShellProcessProtection.IsShellProcessId(pid) || ShellProcessProtection.IsExcludedWindowClass(cls)))
+            if (!folder && (ShellProcessProtection.IsExcludedWindowClass(cls) || (shellProcesses ?? ShellProcessProtection.ShellProcessIds()).Contains(pid)))
             { error = ShellProcessProtection.RejectionMessage; return false; }
             if (cls.Length == 0) { error = "The application window class could not be read."; return false; }
             IntPtr process = OpenProcess(0x1000, false, pid);
             if (process == IntPtr.Zero) { error = "Cannot inspect this application; elevated or protected apps may deny access."; return false; }
             try
             {
-                StringBuilder path = new StringBuilder(32768);
-                uint length = (uint)path.Capacity;
+                string path = ExecutablePath(process);
                 long creation, exit, kernel, user;
                 bool wow64;
-                if (!QueryFullProcessImageName(process, 0, path, ref length) || !GetProcessTimes(process, out creation, out exit, out kernel, out user)
+                if (path == null || !GetProcessTimes(process, out creation, out exit, out kernel, out user)
                     || !IsWow64Process(process, out wow64))
                 { error = "Windows did not expose the application's identity or architecture."; return false; }
-                if (LauncherProcessProtection.IsExcludedExecutable(path.ToString()))
+                if (LauncherProcessProtection.IsExcludedExecutable(path))
                 { error = LauncherProcessProtection.RejectionMessage; return false; }
-                if (!folder && ShellProcessProtection.IsExcludedExecutable(path.ToString()))
+                if (!folder && ShellProcessProtection.IsExcludedExecutable(path))
                 { error = ShellProcessProtection.RejectionMessage; return false; }
                 identity = new ApplicationIdentity { Handle = handle, ProcessId = pid, CreationTime = creation,
-                    ExecutablePath = path.ToString(), WindowClass = cls, Is32Bit = !Environment.Is64BitOperatingSystem || wow64 };
+                    ExecutablePath = path, WindowClass = cls, Is32Bit = !Environment.Is64BitOperatingSystem || wow64 };
                 if (StoreAppIdentity.IsHost(identity.ExecutablePath)) identity.AppId = StoreAppIdentity.Read(handle);
                 return true;
             }
             finally { CloseHandle(process); }
+        }
+
+        // Every listed window's path is read on every tick, so the buffer starts at a usual path's size and only a longer
+        // path gets the largest one Windows allows. null when Windows does not tell.
+        internal static string ExecutablePath(IntPtr process, int capacity = 260)
+        {
+            const int longest = 32768, insufficientBuffer = 122;
+            while (true)
+            {
+                StringBuilder path = new StringBuilder(capacity);
+                uint length = (uint)capacity;
+                if (QueryFullProcessImageName(process, 0, path, ref length)) return path.ToString();
+                if (capacity >= longest || Marshal.GetLastWin32Error() != insufficientBuffer) return null;
+                capacity = longest;
+            }
         }
 
         private static bool TryReadWindowState(IntPtr handle, Rectangle monitor, HelperSession session,

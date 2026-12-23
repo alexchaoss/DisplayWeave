@@ -22,7 +22,7 @@ namespace DisplayWeave
             {
                 ApplicationIdentity current;
                 string error;
-                if (!TryInspect(entry.Handle, out current, out error) || !entry.Matches(current) || maximized.ContainsKey(entry.Handle)) continue;
+                if (!TryIdentify(entry.Handle, out current, out error) || !entry.Matches(current) || maximized.ContainsKey(entry.Handle)) continue;
                 maximized.Add(entry.Handle, new MaximizedFit { Target = current, Styled = true, RemovedStyle = entry.RemovedStyle,
                     RemovedExStyle = entry.RemovedExStyle, OriginalBounds = entry.OriginalBounds });
                 ActivityLog.Write("Took over the " + Path.GetFileName(current.ExecutablePath) + " window the last run showed without its title bar.");

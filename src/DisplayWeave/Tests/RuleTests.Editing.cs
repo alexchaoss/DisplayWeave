@@ -1,4 +1,5 @@
 using System;
+using System.Drawing;
 using System.IO;
 
 namespace DisplayWeave
@@ -68,6 +69,49 @@ namespace DisplayWeave
                     string warning;
                     ApplicationRules saved = ApplicationRules.Load(Path.Combine(directory, "rules.xml"), out warning);
                     Assert(saved.Rules.FindAll(delegate(ApplicationRule r) { return r.ZoneId == null; }).Count == 2, "The unpinned rules were not saved.");
+                });
+            });
+            test("Saving the layout on another display takes its regions' rules along", delegate
+            {
+                InDirectory("DisplayWeave-move-", delegate(string directory)
+                {
+                    DisplayMonitor primary = DisplayMonitor.FromRectangle(new Rectangle(0, 0, 1, 1));
+                    const string old = @"\\.\DISPLAY77";
+                    using (RefusingWindow window = new RefusingWindow())
+                    using (RegionService service = new RegionService(directory))
+                    {
+                        ApplicationIdentity app = OwnWindow(window.Handle);
+                        string zone = service.Layout.Zones[1].Id;
+                        Func<string, ApplicationAction, string, string, ApplicationRule> add = delegate(string path, ApplicationAction action, string region, string profile)
+                        {
+                            ApplicationRule rule = Rule(path, app.WindowClass, action);
+                            rule.MonitorDevice = action == ApplicationAction.Ignore ? null : old; rule.ZoneId = region; rule.ProfileName = profile;
+                            service.Rules.Rules.Add(rule);
+                            return rule;
+                        };
+                        ApplicationRule pinned = add(app.ExecutablePath, ApplicationAction.MaximizeInRegion, zone, "Default");
+                        ApplicationRule unpinned = add(@"C:\Apps\Unpinned.exe", ApplicationAction.ForceFullscreen, null, "Default");
+                        ApplicationRule everywhere = add(@"C:\Apps\Everywhere.exe", ApplicationAction.BorderlessInRegion, zone, "");
+                        ApplicationRule other = add(@"C:\Apps\Other.exe", ApplicationAction.MaximizeInRegion, zone, "Gaming");
+                        ApplicationRule gone = add(@"C:\Apps\Gone.exe", ApplicationAction.BorderlessInRegion, Guid.NewGuid().ToString("N"), "Default");
+                        ApplicationRule ignored = add(@"C:\Apps\Ignored.exe", ApplicationAction.Ignore, null, null);
+                        service.Layout.MonitorDevice = primary.DeviceName; // as choosing it on the Layout tab does
+                        string note = service.SaveLayout();
+                        Assert(note != null && note.StartsWith("3 app rules moved") && note.Contains(primary.DeviceName), "The moved rules were not reported: " + note);
+                        Assert(pinned.MonitorDevice == primary.DeviceName && unpinned.MonitorDevice == primary.DeviceName && everywhere.MonitorDevice == primary.DeviceName &&
+                            pinned.ZoneId == zone, "A rule of the layout stayed on the old display.");
+                        Assert(other.MonitorDevice == old && gone.MonitorDevice == old && ignored.MonitorDevice == null,
+                            "Another profile's rule, a rule without its region or an Ignore rule was moved.");
+                        Assert(service.SaveLayout() == null, "Rules were reported again.");
+                        service.Layout.AutomaticRegions = false; // so only the rule can fit the window
+                        service.Engine.ShiftHeld = delegate { return false; };
+                        service.Engine.Tick(new[] { new WindowCandidate { Handle = app.Handle, Title = "App", Identity = app } }, service.Rules, service.Layout);
+                        Rectangle expected = service.Layout.Zones[1].ToPixels(primary.WorkingArea);
+                        Assert(window.VisibleFrame == expected, "The rule does not work on the new display: " + window.VisibleFrame + " instead of " + expected + ".");
+                    }
+                    string warning;
+                    ApplicationRules saved = ApplicationRules.Load(Path.Combine(directory, "rules.xml"), out warning);
+                    Assert(saved.Rules.FindAll(delegate(ApplicationRule r) { return r.MonitorDevice == primary.DeviceName; }).Count == 3, "The moved rules were not saved.");
                 });
             });
             test("A failed profile switch keeps the profile and handling as they were", delegate

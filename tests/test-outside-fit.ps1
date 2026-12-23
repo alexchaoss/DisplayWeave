@@ -24,6 +24,7 @@ public static class OutsideFitFixture {
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
     [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     public static Rectangle Bounds(IntPtr window) {
         Rect r; return GetWindowRect(window, out r) ? Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom) : Rectangle.Empty;
@@ -82,16 +83,19 @@ function New-Rule($service, [IntPtr]$window, [string]$Action) {
     $rule
 }
 
-# One tick over the stand-in window only: with a rule of the given action for region 1, the service's own saved rules
-# (-Saved), or no rule.
-function Invoke-Tick($service, [IntPtr]$window, [string]$Action, [switch]$Saved) {
-    $identity = Get-Identity $window
+# One tick over the stand-in window only, and its second window if given; a hidden window is not listed, as in the app.
+# With a rule of the given action for region 1, the service's own saved rules (-Saved), or no rule.
+function Invoke-Tick($service, [IntPtr]$window, [string]$Action, [switch]$Saved, [IntPtr]$Second = [IntPtr]::Zero) {
     $rules = New-Object DisplayWeave.ApplicationRules
     if ($Saved) { $rules = $service.Rules }
     elseif ($Action) { $rules.Put((New-Rule $service $window $Action)) }
-    $candidate = New-Object DisplayWeave.WindowCandidate
-    $candidate.Handle = $window; $candidate.Title = 'Test target'; $candidate.Identity = $identity
-    $service.Engine.Tick([DisplayWeave.WindowCandidate[]]@($candidate), $rules, $service.Layout)
+    $candidates = @(foreach ($handle in @($window, $Second)) {
+        if (![OutsideFitFixture]::IsWindowVisible($handle)) { continue }
+        $candidate = New-Object DisplayWeave.WindowCandidate
+        $candidate.Handle = $handle; $candidate.Title = 'Test target'; $candidate.Identity = Get-Identity $handle
+        $candidate
+    })
+    $service.Engine.Tick([DisplayWeave.WindowCandidate[]]$candidates, $rules, $service.Layout)
 }
 
 function Wait-Until([scriptblock]$condition, [scriptblock]$failure, [int]$milliseconds = 5000) {
@@ -235,6 +239,29 @@ Test-Scenario 'Borderless in region: a window not responding at the pause is res
     if ((Get-JournalCount $target.Data) -ne 0) { throw 'The journal kept the window after its title bar came back.' }
 }
 
+Test-Scenario 'Borderless in region: a window hidden for a while keeps what it is owed, shown again or not' {
+    param($target, $service)
+    $service.Value = New-Service $target.Data
+    $rule = New-Rule $service.Value $target.Window BorderlessInRegion
+    $service.Value.Rules.Put($rule)
+    Invoke-Tick $service.Value $target.Window -Saved
+    Wait-Borderless $target.Window (Get-Region $service.Value)
+    Send-Command $target 'hide' 'hidden' | Out-Null
+    foreach ($i in 1..3) { Invoke-Tick $service.Value $target.Window -Saved }
+    if ((Get-JournalCount $target.Data) -ne 1) { throw 'The hidden window was forgotten.' }
+    Send-Command $target 'show' 'shown' | Out-Null
+    Invoke-Tick $service.Value $target.Window -Saved
+    $service.Value.Engine.Pause()
+    Wait-Restored $target.Window $target.Original 'After it was hidden, shown and paused'
+    $service.Value.Engine.Resume()
+    Invoke-Tick $service.Value $target.Window -Saved
+    Wait-Borderless $target.Window (Get-Region $service.Value)
+    Send-Command $target 'hide' 'hidden' | Out-Null
+    $service.Value.Engine.Pause()
+    Wait-Restored $target.Window $target.Original 'After a pause while hidden'
+    if ((Get-JournalCount $target.Data) -ne 0) { throw 'The journal kept a restored window.' }
+}
+
 Test-Scenario 'Borderless in region: the next start restores a window a killed controller left borderless' {
     param($target, $service)
     $powershell = (Get-Process -Id $PID).Path
@@ -375,6 +402,25 @@ Test-Scenario 'Force fullscreen: an app that went borderless fullscreen while co
     Wait-Until { (![OutsideFitFixture]::HasCaption($target.Window) -and [OutsideFitFixture]::Bounds($target.Window) -eq $monitor) -or
         ([OutsideFitFixture]::HasCaption($target.Window) -and [OutsideFitFixture]::Bounds($target.Window) -eq $target.Original) } `
         { "After a pause the window is left at $([OutsideFitFixture]::Bounds($target.Window)) (title bar: $([OutsideFitFixture]::HasCaption($target.Window))), neither fullscreen over $monitor nor back at $($target.Original)." }
+}
+
+Test-Scenario 'Force fullscreen: a second, maximized window of the app is fitted once and then stays put' {
+    param($target, $service)
+    $service.Value = New-Service $target.Data
+    $region = Get-Region $service.Value
+    Start-Forced $service.Value $target
+    $second = [IntPtr][long](Send-Command $target 'second' 'second').Substring(7)
+    Invoke-Tick $service.Value $target.Window -Action ForceFullscreen -Second $second
+    Wait-Frame $second $region 'The second window after a tick'
+    Start-Sleep -Milliseconds 500
+    $moves = Send-Command $target 'moves' 'moves'
+    foreach ($i in 1..12) {
+        Invoke-Tick $service.Value $target.Window -Action ForceFullscreen -Second $second
+        Start-Sleep -Milliseconds 250
+    }
+    $after = Send-Command $target 'moves' 'moves'
+    if ($after -ne $moves) { throw "The fitted second window kept moving: $moves after the first tick, $after after 12 more." }
+    Wait-Frame $second $region 'The second window after 12 more ticks'
 }
 
 # After an update or restart, the new DisplayWeave's helper must take over the component the previous one loaded,

@@ -18,7 +18,8 @@ namespace DisplayWeave
         // administrators can change, because an elevated helper must not start from a user-writable folder.
         public static string HelperDirectory = AppDomain.CurrentDomain.BaseDirectory;
 
-        private readonly Dictionary<uint, HelperSession> sessions = new Dictionary<uint, HelperSession>();
+        // One per process. Internal so self-tests can add one whose helper is a stand-in.
+        internal readonly Dictionary<uint, HelperSession> sessions = new Dictionary<uint, HelperSession>();
         private readonly HashSet<string> failed = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<string> released = new HashSet<string>(StringComparer.Ordinal);
         private readonly AutomaticRegionPolicy automaticPolicy = new AutomaticRegionPolicy();
@@ -32,6 +33,9 @@ namespace DisplayWeave
         private readonly HashSet<string> faulted = new HashSet<string>(StringComparer.Ordinal);
         // Self-tests only: runs at the start of each window's handling, so a test can make one app fail.
         internal Action<ApplicationIdentity> FaultForTests;
+        internal delegate bool WindowInspector(IntPtr handle, out ApplicationIdentity identity, out string error);
+        // Reads a fitted window again on later ticks. Self-tests replace it, because TryInspect refuses this process's own windows.
+        internal WindowInspector Inspect = TryInspect;
 
         private DateTime nextAutomaticLaunch = DateTime.MinValue;
         private bool disposed;
@@ -106,7 +110,8 @@ namespace DisplayWeave
             ruleProblems.Clear();
             readyApps.Clear();
             List<Rectangle> layoutRegions;
-            bool validLayout = RegionGeometry.TryResolveLayout(layout, out layoutRegions);
+            DisplayMonitor display;
+            bool validLayout = RegionGeometry.TryResolveLayout(layout, out layoutRegions, out display);
             string layoutKey = null;
             if (validLayout) validLayout = HelperProtocol.TrySerializeRegions(layoutRegions, layoutRegions[0], out layoutKey);
             string problem = String.Empty;
@@ -125,17 +130,17 @@ namespace DisplayWeave
             TickSessions(rules, layout, validLayout, layoutRegions, layoutKey);
             if (!Paused && validLayout && windows != null)
             {
-                ReturnUnruledMaximized(rules, layout);
-                TickWindows(windows, rules, layout, layoutRegions);
+                ReturnUnruledMaximized(rules, layout, layoutRegions);
+                TickWindows(windows, rules, layout, layoutRegions, display);
             }
             SaveJournal();
         }
 
         // Decides, for each listed window, whether it is left alone, fitted from outside or handled by its helper.
-        private void TickWindows(IEnumerable<WindowCandidate> windows, ApplicationRules rules, LayoutSettings layout, List<Rectangle> layoutRegions)
+        private void TickWindows(IEnumerable<WindowCandidate> windows, ApplicationRules rules, LayoutSettings layout, List<Rectangle> layoutRegions,
+            DisplayMonitor selected)
         {
-            DisplayMonitor selected = DisplayMonitor.Find(layout.MonitorDevice);
-            Rectangle area = selected == null ? Rectangle.Empty : (layout.UseWorkArea ? selected.WorkingArea : selected.Bounds);
+            Rectangle area = layout.UseWorkArea ? selected.WorkingArea : selected.Bounds;
             List<WindowCandidate> candidates = new List<WindowCandidate>(windows);
             IntPtr foreground = GetForegroundWindow();
             candidates.Sort(delegate(WindowCandidate left, WindowCandidate right)
@@ -162,11 +167,11 @@ namespace DisplayWeave
                     if (existing != null && existing.AwaitingExitOutput) continue;
                     // Native hooks target one main window per process; never retarget a secondary window implicitly.
                     // It is fitted from outside instead, and the main window's session is left untouched.
-                    bool secondary = existing != null && existing.Target.Key != identity.Key;
+                    bool secondary = SecondaryWindow(identity);
                     if (secondary) existing = null;
                     ApplicationRule rule = MatchingRule(rules, identity, layout);
                     Rectangle region;
-                    bool resolved = RegionGeometry.TryResolveRegion(rule, layout, out region);
+                    bool resolved = RegionGeometry.TryFindRegion(rule, layout, layoutRegions, out region);
                     RegionControlMode mode = AutomaticRegionPolicy.Decide(layout.AutomaticRegions, Paused,
                         released.Contains(identity.ProcessKey), rule == null ? (ApplicationAction?)null : rule.Action, resolved);
                     // A Force or Maximize rule that pins no region (empty ZoneId) handles the app in whichever region it is
@@ -210,7 +215,7 @@ namespace DisplayWeave
                         else AttachCore(identity, region, false, false, layoutRegions);
                         continue;
                     }
-                    if (selected == null || !AutomaticCandidate(identity)) { Disable(existing); continue; }
+                    if (!AutomaticCandidate(identity)) { Disable(existing); continue; }
                     Rectangle currentBounds, restoredBounds;
                     bool expanded, minimized;
                     if (!TryReadWindowState(identity.Handle, selected.Bounds, existing, out currentBounds,
@@ -411,7 +416,7 @@ namespace DisplayWeave
             if (disposed) return;
             disposed = true;
             ReturnAllMaximized();
-            foreach (HelperSession session in sessions.Values) session.Stop();
+            HelperSession.StopAll(sessions.Values);
             sessions.Clear();
         }
     }

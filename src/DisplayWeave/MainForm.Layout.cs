@@ -15,6 +15,9 @@ namespace DisplayWeave
         // The layout area to wait for after the display changed size, as a game in exclusive fullscreen does; empty when not waiting.
         private Rectangle displayWait = Rectangle.Empty;
         private DateTime displayWaitSince;
+        // The area handling ran in before the display changed for good; it resumes by itself if the display goes back after
+        // all. Empty once the layout is edited or handling runs again.
+        private Rectangle displayReview = Rectangle.Empty;
         private readonly ListBox zoneList = new ListBox();
         private readonly NumericUpDown gridSpacing = new NumericUpDown();
         private readonly Label regionDimensions = new Label();
@@ -85,7 +88,7 @@ namespace DisplayWeave
             canvas.Dock = DockStyle.Fill;
             canvas.Margin = new Padding(0, 0, 22, 0);
             canvas.SelectionChanged += delegate { if (!updating) zoneList.SelectedIndex = canvas.SelectedIndex; };
-            canvas.LayoutEditing += LayoutChanging;
+            canvas.LayoutEditing += delegate { service.PinsEdited(); LayoutChanging(); };
             canvas.LayoutEdited += delegate { ReloadZones(canvas.SelectedIndex); };
             canvas.Notice += delegate(string message) { notice = message; UpdateStatus(); };
             editor.Controls.Add(canvas, 0, 0);
@@ -136,7 +139,7 @@ namespace DisplayWeave
             presets.Items.AddRange(new object[] { "Choose a preset…", "Two halves", "Three columns", "Wide center", "Four quadrants" });
             presets.SelectedIndex = 0;
             presetRow.Controls.Add(presets, 1, 0);
-            presetRow.Controls.Add(Button("Use preset", delegate { if (presets.SelectedIndex <= 0) { notice = "Choose a preset first, or keep your current custom layout."; UpdateStatus(); return; } LayoutChanging(); rulerLayout.ApplyPreset(presets.SelectedIndex - 1, ScalePercent); ReloadZones(0); }), 2, 0);
+            presetRow.Controls.Add(Button("Use preset", delegate { if (presets.SelectedIndex <= 0) { notice = "Choose a preset first, or keep your current custom layout."; UpdateStatus(); return; } service.PinsEdited(); LayoutChanging(); rulerLayout.ApplyPreset(presets.SelectedIndex - 1, ScalePercent); ReloadZones(0); }), 2, 0);
             AddProfileRow(presetRow, 4);
             layout.Controls.Add(presetRow, 0, 3);
         }
@@ -164,10 +167,12 @@ namespace DisplayWeave
         {
             if (rulerLayout == null || rulerLayout.Area != Area)
             {
-                rulerLayout = new RulerLayout(settings, Area);
+                rulerLayout = service.FitLayout(Area);
+                bool loaded = service.LayoutSize.IsEmpty; // the first fit since the layout was read
                 // A first start uses this display's halves: nothing saved to review, so no pause.
-                if (!File.Exists(service.LayoutPath)) rulerLayout.ApplyPreset(0, ScalePercent);
-                else if (rulerLayout.WasRepaired && !DisplayMissing)
+                if (!File.Exists(service.LayoutPath)) { rulerLayout.ApplyPreset(0, ScalePercent); service.PinsEdited(); }
+                else if (loaded && !DisplayMissing && !rulerLayout.WasRepaired) service.KeepFit();
+                else if (loaded && !DisplayMissing)
                 {
                     LayoutChanging();
                     notice = "The previous layout was adjusted to a non-overlapping ruler grid. Review the regions before applying saved rules.";
@@ -213,6 +218,7 @@ namespace DisplayWeave
         private void ChangeGridSpacing()
         {
             if (rulerLayout == null) return;
+            service.PinsEdited();
             LayoutChanging();
             string error;
             if (!rulerLayout.TrySetGridStep((int)gridSpacing.Value, out error)) notice = error;
@@ -234,17 +240,20 @@ namespace DisplayWeave
             // End numeric editing before serializing: a freshly typed grid step
             // must not remain only in the edit control when Save is clicked.
             ValidateChildren();
+            // Applying or editing the layout takes it as it is shown. A plain save, as on exit, keeps the user's pins while
+            // the display is another size.
+            if (showResult || layoutDirty) service.KeepFit();
             try
             {
-                string unpinned = null;
+                string changed = null;
                 if (showResult)
                 {
                     notice = service.ApplyLayout();
                     lastEngineError = fullscreen.LastMessage;
                 }
-                else if ((unpinned = service.SaveLayout()) != null) notice = unpinned;
-                // Rules whose region was split or merged now show their new target.
-                if (showResult || unpinned != null) RefreshRules();
+                else if ((changed = service.SaveLayout()) != null) notice = changed;
+                // Rules that moved with the layout, or whose region was split or merged, now show their new target.
+                if (showResult || changed != null) RefreshRules();
                 SetLayoutState("Saved" + (showResult ? " and applied" : "") + " · " + settings.Zones.Count + " regions · " + settings.GridStepPixels + " px grid", false);
             }
             catch (IOException ex)
@@ -267,7 +276,7 @@ namespace DisplayWeave
         }
 
         // Resume, unless waiting for the display: regions of the temporary display size would squeeze the apps.
-        private void ResumeHandling()
+        internal void ResumeHandling()
         {
             if (!displayWait.IsEmpty) { ReportDisplayWait(); return; }
             SaveLayout(true);
@@ -276,23 +285,30 @@ namespace DisplayWeave
         private void ReportDisplayWait()
         {
             Report("Region handling resumes by itself when the display is back to " + displayWait.Width.ToString("N0") + " × " +
-                displayWait.Height.ToString("N0") + ". To use the display as it is now, choose Save layout.");
+                displayWait.Height.ToString("N0") + ". To use the display as it is now, choose " + UseThisSize + ".");
         }
 
         // Resumes once the display is back to the size the layout was made for, after a change such as a game in
-        // exclusive fullscreen makes. The layout is never rebuilt for the temporary size.
+        // exclusive fullscreen makes. The layout is not rebuilt for a temporary size while such a game runs, and
+        // comes back exactly after one that was taken for good.
         private void ResumeWhenDisplayReturns()
         {
             DisplayMonitor monitor = DisplayMonitor.Find(settings.MonitorDevice);
-            if (monitor == null || (settings.UseWorkArea ? monitor.WorkingArea : monitor.Bounds) != displayWait)
+            Rectangle area = monitor == null ? Rectangle.Empty : settings.UseWorkArea ? monitor.WorkingArea : monitor.Bounds;
+            if (monitor == null || (displayWait.IsEmpty ? area != displayReview && area.Size != service.LayoutSize : area != displayWait))
             {
                 // A few seconds give a game time to report its exclusive fullscreen after changing the display.
-                if (DateTime.UtcNow - displayWaitSince > TimeSpan.FromSeconds(3) && !ExclusiveFullscreenRunning()) DisplayChangedForGood();
+                if (!displayWait.IsEmpty && DateTime.UtcNow - displayWaitSince > TimeSpan.FromSeconds(3) && !ExclusiveFullscreenRunning()) DisplayChangedForGood();
                 return;
             }
-            Rectangle area = displayWait;
-            EndDisplayWait();
-            if (layoutDirty || !fullscreen.Paused) return;
+            LoadMonitors();
+            if (Area != area) return; // WinForms has not seen the change yet; the next tick has
+            displayWait = displayReview = Rectangle.Empty;
+            ReloadZones(zoneList.SelectedIndex);
+            if (layoutDirty) return;
+            service.KeepFit();
+            ShowSavedLayoutState();
+            if (!fullscreen.Paused) return;
             fullscreen.Resume();
             Report("The display is back to " + area.Width.ToString("N0") + " × " + area.Height.ToString("N0") + "; region handling resumed.");
         }
@@ -302,14 +318,16 @@ namespace DisplayWeave
         private void DisplayChangedForGood()
         {
             bool wasMissing = DisplayMissing;
+            if (!displayWait.IsEmpty) displayReview = displayWait;
             displayWait = Rectangle.Empty;
             string moved = layoutDirty ? null : service.RebindMonitor();
             LoadMonitors();
             ReloadZones(0);
             RefreshRules();
-            if (wasMissing && !DisplayMissing && !layoutDirty)
+            if (wasMissing && !DisplayMissing && !layoutDirty && !rulerLayout.WasRepaired)
             {
                 // The layout was made for this display, so there is nothing to review.
+                service.KeepFit();
                 fullscreen.Resume();
                 ShowSavedLayoutState();
                 Report("The layout's display " + settings.MonitorDevice + " is connected again; region handling resumed.");

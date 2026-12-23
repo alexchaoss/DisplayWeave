@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Text.RegularExpressions;
 
 namespace DisplayWeave
 {
@@ -22,6 +24,42 @@ namespace DisplayWeave
                     "The rule did not match the app's next run.");
                 Assert(!rule.Matches(new ApplicationIdentity { ExecutablePath = @"C:\Apps\Editor.exe", WindowClass = "HwndWrapper[Other.exe;;9b7e8a1c-0000-4d6e-8f00-1234567890ab]" }),
                     "The rule matched another window class.");
+            });
+            test("Skipping the patterns a window class cannot match never changes its stable name", delegate
+            {
+                // What StableClass does with every pattern tried on every class.
+                Func<string, string> all = delegate(string windowClass)
+                {
+                    string stable = Regex.Replace(windowClass, @"\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}?", "*");
+                    stable = Regex.Replace(stable, @"^(WindowsForms10\..+\.app\.0)\.[^.]+$", "$1.*");
+                    return Regex.Replace(stable, @"^(Afx|ATL):[0-9A-Fa-f:]+$", "$1:*");
+                };
+                const string guid = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
+                string[] parts = { "WindowsForms10.", "Window.8.app.0", "", ".141b42a_r6_ad1", "Afx:", "ATL:", "00400000", ":b:", "HwndWrapper[", guid, "{" + guid + "}", "]", "-", "afx:", "\n", "My App" };
+                int checkedClasses = 0, changed = 0;
+                foreach (string a in parts) foreach (string b in parts) foreach (string c in parts)
+                {
+                    string windowClass = a + b + c, expected = all(windowClass), stable = ApplicationRule.StableClass(windowClass);
+                    Assert(stable == expected, windowClass + " became " + stable + " instead of " + expected + ".");
+                    checkedClasses++;
+                    if (stable != windowClass) changed++;
+                }
+                Assert(checkedClasses == 4096 && changed > 1000, "Only " + changed + " of " + checkedClasses + " classes had a part to replace.");
+                Assert(ApplicationRule.StableClass(null) == String.Empty && ApplicationRule.StableClass("") == String.Empty, "A missing class is not empty.");
+            });
+            test("A program path of any length is read in full", delegate
+            {
+                using (Process self = Process.GetCurrentProcess())
+                {
+                    string expected = self.MainModule.FileName;
+                    // The first buffers are too small, the third lacks only the terminating null and the fourth just fits.
+                    foreach (int capacity in new[] { 1, 16, expected.Length, expected.Length + 1, 260, 32768 })
+                    {
+                        string path = FullscreenController.ExecutablePath(self.Handle, capacity);
+                        Assert(String.Equals(path, expected, StringComparison.OrdinalIgnoreCase), "Read with room for " + capacity + " characters: " + path + " instead of " + expected + ".");
+                    }
+                    Assert(FullscreenController.ExecutablePath(IntPtr.Zero) == null, "A process that cannot be read got a path.");
+                }
             });
             test("App rules list each app once: a browser's windows are one app, named after its program", delegate
             {

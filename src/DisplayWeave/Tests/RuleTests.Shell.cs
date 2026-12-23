@@ -67,6 +67,25 @@ namespace DisplayWeave
                         "Shell rejection launched a helper or left a misleading app failure.");
                 }
             });
+            test("The shell's processes, read once for a whole list, are still kept out of it", delegate
+            {
+                HashSet<uint> shell = ShellProcessProtection.ShellProcessIds();
+                foreach (uint pid in shell) Assert(ShellProcessProtection.IsShellProcessId(pid), "Process " + pid + " is and is not a shell process.");
+                uint own = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+                Assert(!shell.Contains(0) && !shell.Contains(own) && !ShellProcessProtection.IsShellProcessId(0) && !ShellProcessProtection.IsShellProcessId(own), "This test counts as the shell.");
+                foreach (WindowCandidate window in WindowManager.ListWindows())
+                    Assert(!shell.Contains(window.Identity.ProcessId) || ShellProcessProtection.IsFolderWindow(window.Identity.WindowClass), "The list contains a shell window.");
+                using (System.Windows.Forms.Form form = new System.Windows.Forms.Form())
+                {
+                    ApplicationIdentity identity;
+                    string error;
+                    Assert(FullscreenController.TryIdentify(form.Handle, out identity, out error), "The test window could not be read: " + error);
+                    Assert(FullscreenController.TryIdentify(form.Handle, out identity, out error, shell), "The test window could not be read with the shell's processes known: " + error);
+                    shell.Add(own);
+                    Assert(!FullscreenController.TryIdentify(form.Handle, out identity, out error, shell) && identity == null && error == ShellProcessProtection.RejectionMessage,
+                        "A window of a shell process was accepted.");
+                }
+            });
             test("A maximize is reported once per change, not for the fit's own move", delegate
             {
                 using (MaximizeWatcher watcher = new MaximizeWatcher(delegate { }))

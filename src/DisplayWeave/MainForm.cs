@@ -17,6 +17,7 @@ namespace DisplayWeave
         private readonly LayoutSettings settings;
         private readonly ApplicationRules rules;
         private readonly FullscreenController fullscreen;
+        internal RegionService Service { get { return service; } } // for the self-tests
         private readonly NotifyIcon trayIcon = new NotifyIcon();
         private readonly ContextMenuStrip trayMenu = new ContextMenuStrip();
         private ToolStripMenuItem trayPause;
@@ -89,6 +90,7 @@ namespace DisplayWeave
                 updateTimer.Start();
             }
             FormClosing += HandleFormClosing;
+            FormClosed += delegate { StopHandling(); };
         }
 
         // Shows an action's result; the engine message it produced counts as already shown.
@@ -104,6 +106,7 @@ namespace DisplayWeave
         {
             // End numeric editing first: a freshly typed grid step must be saved too.
             ValidateChildren();
+            if (layoutDirty) service.KeepFit(); // this saves the pending layout edits too
             string message;
             bool saved = true;
             try { message = action(); }
@@ -121,7 +124,7 @@ namespace DisplayWeave
         private void RestoreAll()
         {
             // A pause chosen while waiting for the display stays: nothing resumes by itself when it returns.
-            displayWait = Rectangle.Empty;
+            displayWait = displayReview = Rectangle.Empty;
             Report(service.Pause());
         }
 
@@ -190,7 +193,8 @@ namespace DisplayWeave
             ticking = true;
             try
             {
-                if (!displayWait.IsEmpty) ResumeWhenDisplayReturns();
+                if (layoutDirty || !fullscreen.Paused) displayReview = Rectangle.Empty; // edited, or resumed at this size
+                if (!displayWait.IsEmpty || !displayReview.IsEmpty) ResumeWhenDisplayReturns();
                 // The engine isolates each app's errors; one that still escapes affects every app, so handling
                 // pauses. It must not end DisplayWeave or raise a dialog every tick.
                 try { service.Tick(); }
@@ -231,6 +235,12 @@ namespace DisplayWeave
                 MessageBox.Show(this, notice + "\n\nYour edits are still open. Save successfully before exiting.", "Layout not saved", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
+        }
+
+        // Only once the window is really closed: Windows also asks to close it at sign-out, which another app can still
+        // cancel, and handling goes on then.
+        private void StopHandling()
+        {
             maximizeWatcher.Dispose();
             timer.Stop();
             service.Dispose();
@@ -335,7 +345,7 @@ namespace DisplayWeave
                     displayWait = rulerLayout.Area;
                     displayWaitSince = DateTime.UtcNow;
                     Report("The display changed, as a game in exclusive fullscreen does. Region handling is paused and resumes when the display is back to " +
-                        displayWait.Width.ToString("N0") + " × " + displayWait.Height.ToString("N0") + ". To use the display as it is now, choose Use this display size.");
+                        displayWait.Width.ToString("N0") + " × " + displayWait.Height.ToString("N0") + ". To use the display as it is now, choose " + UseThisSize + ".");
                 }
                 else BeginInvoke((Action)DisplayChangedForGood);
             }

@@ -207,7 +207,7 @@ namespace DisplayWeave
                         // Preference/rule changes must still disarm their existing native hooks now.
                         ApplicationRule currentRule = MatchingRule(rules, session.Target, layout);
                         Rectangle ignoredRegion;
-                        bool ruleResolved = RegionGeometry.TryResolveRegion(currentRule, layout, out ignoredRegion);
+                        bool ruleResolved = RegionGeometry.TryFindRegion(currentRule, layout, layoutRegions, out ignoredRegion);
                         RegionControlMode desired = AutomaticRegionPolicy.Decide(layout.AutomaticRegions, false,
                             released.Contains(session.Target.ProcessKey), currentRule == null ? (ApplicationAction?)null : currentRule.Action,
                             ruleResolved);

@@ -4,6 +4,28 @@ Commands recorded below before October 10, 2026 use the old root-level script pa
 
 The virtual-display projection prototype and its evidence moved to the `prototype` branch on October 11, 2026. Entries below that mention prototype or projection checks record what was run at the time.
 
+## Bug review fixes and less work per tick (1.1.7, December 23, 2026)
+
+From a review of `5290ade` (1.1.6), at the user's request; one commit per item, `e84d403` to `214adf4`. The table and timings come from a Linux cloud container: the C# sources compiled with Mono's `mcs` against Wine Mono's assemblies (x64) and run under Wine 9.0 on a 3840 × 1080 virtual desktop, with owned stand-in windows. CI then built and checked it on Windows. **No real app, game, monitor or hardware input was used.**
+
+| Fix | Evidence besides its self-tests |
+| --- | --- |
+| A second window of an app with a Force rule was returned to the monitor and refitted on every tick (`SecondaryWindow` in `ReturnUnruledMaximized`) | Engine and stand-in in two processes: 1 size change in 16 ticks instead of 31 |
+| A borderless window hidden for a while was dropped without its title bar (`TryIdentify`) | Same setup: title bar and place back after a pause, shown again or still hidden |
+| A cancelled sign-out left DisplayWeave open but handling nothing (`MainForm.StopHandling` on `FormClosed`) | The whole app sent `WM_QUERYENDSESSION` and a cancelling `WM_ENDSESSION`: a window maximized afterwards is fitted |
+| Pins moved when the display was another size for a while (`RegionService.Fitting.cs`) | Settings window in its own process, desktop 3840 → 1920 → 3840: the pin returns to 1300 (1400 before), handling resumes, the file keeps it on exit at the other size |
+| Rules stayed on the old display when the layout moved (`RegionService.MoveRulesWithLayout`) | Self-test only (a made-up second display) |
+| An update setup Windows denies access to reached the general error handler (`MainForm.InstallUpdate`) | Self-test only (a folder in the setup's place) |
+| Two messages named the Save layout button while it reads Use this display size | Self-test only |
+| Tab, Shift+Tab and Esc were captured in the shortcut dialog | Self-test only (posted key messages in the real dialog) |
+
+- **Self-tests**: 19 new ones in the rules report. Each fix's test was also run against the code with that fix taken out, and failed there. For the four changes below, the tests check that results stay the same; only the exit test measures time.
+- **CI on Windows** ([run 51347277127](https://github.com/alexchaoss/DisplayWeave/actions/runs/51347277127), `84382b2`, Windows Server 2022 and 2025): layout 20, rules 96, automatic 14, lifecycle 34, all passing; native build, policy (233) and IPC on x64 and x86, package, setup build and the setup's end-to-end checks pass. The first run (`a44e20d`) failed on Server 2022 in one new test: the second window was back at its maximized place, 8 pixels past the work area on each side, but the visible frame Windows reported included that border. `84382b2` changes the test to accept the window's own bounds with such a border; the app is unchanged.
+- **Managed checks under Wine**: layout 20, rules 96, automatic 14, lifecycle 32 of 34. The two lifecycle failures ("Updates install only a setup whose checksum carries a release-key signature" and "A release key is pinned...") are the same on 1.1.6: Wine Mono does not implement the Windows key API they use.
+- **Less work**: program paths read into a small buffer, window-class patterns only tried where they can match, displays and shell processes looked up once per tick. Listing seven windows and one tick took 11.5 instead of 16.0 ms (best of repeated runs, Wine). Exiting stops all helpers together: five that do not answer took 3.0 s one after another and now share one wait of 0.6 s.
+- `tests/test-outside-fit.ps1` has two new scenarios (a window hidden for a while, a second window under Force). The script was only checked for syntax and its stand-in driven by hand; **it has not been run.**
+- Not tested: the fixes on a Windows desktop with real apps; a real sign-out, remote session, second monitor, or antivirus block. In repeated runs the display change itself sometimes hung inside Wine, with 1.1.6 too; the backtrace showed two threads waiting inside Wine's display code.
+
 ## Placeholder display after a graphics driver crash (1.1.6, November 11, 2026)
 
 User report: after a graphics driver crash, two restarts and re-enabling the driver, DisplayWeave 1.1.5 handled no window. Its activity log showed the cause at 09:43: Windows briefly reported only its placeholder display `WinDisc` at the monitor's 7680 × 2160, `RegionService.RebindMonitor` took it for the only display of the layout's size and moved the layout and all five rules onto it, and `StampMonitor` saved its empty device path. After the restart `RebindMonitor` returned early on the empty monitor ID, and Save layout kept `WinDisc` because `LoadMonitors` preselects the not-connected entry. The user then chose `\\.\DISPLAY1` and re-saved two rules by hand; three Borderless rules stayed on `WinDisc`.

@@ -67,7 +67,7 @@ namespace DisplayWeave
                     validate();
                 };
                 // Tab, arrows and Enter would otherwise move focus or press a button instead of being captured.
-                keys.PreviewKeyDown += delegate(object sender, PreviewKeyDownEventArgs e) { e.IsInputKey = true; };
+                keys.PreviewKeyDown += delegate(object sender, PreviewKeyDownEventArgs e) { e.IsInputKey = !LeavesBox(e.KeyData); };
                 action.SelectedIndexChanged += delegate { validate(); };
                 region.SelectedIndexChanged += delegate { validate(); };
                 profile.SelectedIndexChanged += delegate { validate(); };
@@ -85,6 +85,13 @@ namespace DisplayWeave
                 validate();
                 return dialog.ShowDialog(owner) == DialogResult.OK ? result : null;
             }
+        }
+
+        // No shortcut consists of these keys alone, so they keep their usual meaning: without them, the keyboard could
+        // neither leave the box nor close the dialog.
+        internal static bool LeavesBox(Keys pressed)
+        {
+            return pressed == Keys.Tab || pressed == (Keys.Tab | Keys.Shift) || pressed == Keys.Escape;
         }
 
         private static ComboBox Combo(string name)

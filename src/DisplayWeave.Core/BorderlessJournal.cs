@@ -95,7 +95,7 @@ namespace DisplayWeave
             {
                 ApplicationIdentity current;
                 string error;
-                if (FullscreenController.TryInspect(entry.Handle, out current, out error) && entry.Matches(current) &&
+                if (FullscreenController.TryIdentify(entry.Handle, out current, out error) && entry.Matches(current) &&
                     !FullscreenController.RestoreBorderless(entry.Handle, entry.RemovedStyle, entry.RemovedExStyle, entry.OriginalBounds))
                     kept.Add(entry);
             }

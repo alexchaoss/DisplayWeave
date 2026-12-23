@@ -72,6 +72,10 @@ A profile is a whole layout with its own app rules, such as one for work and one
 games. On **Layout**, **New…** copies the current layout into a new profile; switch from
 the list or the tray menu's **Layout profile**.
 
+Choosing another display and saving moves the profile's app rules there with the layout.
+If the display is another size for a while, for example in a remote session, the regions
+are fitted to it and return to their exact place afterwards.
+
 If the layout's display is not connected at start, DisplayWeave keeps the layout,
 handles nothing and resumes when the display is back.
 
