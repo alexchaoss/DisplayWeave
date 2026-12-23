@@ -415,7 +415,7 @@ namespace DisplayWeave
             if (disposed) return;
             disposed = true;
             ReturnAllMaximized();
-            foreach (HelperSession session in sessions.Values) session.Stop();
+            HelperSession.StopAll(sessions.Values);
             sessions.Clear();
         }
     }

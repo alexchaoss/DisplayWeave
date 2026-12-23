@@ -29,6 +29,7 @@ namespace DisplayWeave
                 ExclusionTests(test);
                 OutsideFitTests(test);
                 SessionTests(test);
+                StopTests(test);
                 ShellTests(test);
                 DiagnosticTests(test);
                 HandlingTests(test, temporary);

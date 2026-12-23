@@ -25,20 +25,42 @@ namespace DisplayWeave
         internal DateTime ExitObserved;
         internal readonly Queue<string> Messages = new Queue<string>();
 
+        // Native shutdown includes a 200 ms restoration grace period.
+        // Keep this bounded even if a target fails during attachment.
+        private const int StopMilliseconds = 600;
+        private bool quitting;
+
         internal void Stop()
+        {
+            RequestStop();
+            FinishStop(StopMilliseconds);
+        }
+
+        // Tells every helper first and then waits for them together, so many take no longer than one.
+        internal static void StopAll(ICollection<HelperSession> sessions)
+        {
+            foreach (HelperSession session in sessions) session.RequestStop();
+            Stopwatch waited = Stopwatch.StartNew();
+            foreach (HelperSession session in sessions) session.FinishStop((int)Math.Max(0, StopMilliseconds - waited.ElapsedMilliseconds));
+        }
+
+        private void RequestStop()
         {
             if (Host == null) return;
             try
             {
-                if (!Host.HasExited)
-                {
-                    Host.StandardInput.WriteLine("QUIT"); Host.StandardInput.Flush();
-                    // Native shutdown includes a 200 ms restoration grace period.
-                    // Keep this bounded even if a target fails during attachment.
-                    Host.WaitForExit(600);
-                }
+                if (Host.HasExited) return;
+                Host.StandardInput.WriteLine("QUIT"); Host.StandardInput.Flush();
+                quitting = true;
             }
             catch (Exception) { } // best effort: the helper also switches off when its input closes
+        }
+
+        private void FinishStop(int milliseconds)
+        {
+            if (Host == null) return;
+            try { if (quitting) Host.WaitForExit(milliseconds); }
+            catch (Exception) { }
             finally { Host.Dispose(); }
         }
 

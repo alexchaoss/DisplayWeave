@@ -46,6 +46,38 @@ namespace DisplayWeave
             });
         }
 
+        private static void StopTests(Action<string, Action> test)
+        {
+            test("Exiting tells every helper to stop at once and waits for them together", delegate
+            {
+                // The first command ends at QUIT, as a helper does. The second reads on, as a stuck one would.
+                foreach (string command in new[] { "set /p line=", "set /p line=& set /p line=" })
+                {
+                    bool stuck = command.Contains("&");
+                    LayoutSettings layout = new LayoutSettings { MonitorDevice = DisplayMonitor.FromRectangle(new Rectangle(0, 0, 1, 1)).DeviceName };
+                    List<Process> helpers = new List<Process>();
+                    try
+                    {
+                        FullscreenController controller = new FullscreenController();
+                        for (uint pid = 1001; pid <= 1005; pid++)
+                        {
+                            ApplicationIdentity target = OwnWindow(IntPtr.Zero);
+                            target.ProcessId = pid;
+                            HelperSession session = StandInSession(target, layout, command);
+                            controller.sessions.Add(pid, session);
+                            helpers.Add(Process.GetProcessById(session.Host.Id));
+                        }
+                        Stopwatch stopping = Stopwatch.StartNew();
+                        controller.Dispose();
+                        Assert(stopping.ElapsedMilliseconds < 1800, "Stopping five helpers took " + stopping.ElapsedMilliseconds + " ms; one may take 600 ms.");
+                        Assert(controller.sessions.Count == 0, "Exiting kept a session.");
+                        foreach (Process helper in helpers) Assert(stuck || helper.WaitForExit(5000), "A helper was not told to stop.");
+                    }
+                    finally { foreach (Process helper in helpers) { if (!helper.HasExited) helper.Kill(); helper.Dispose(); } }
+                }
+            });
+        }
+
         // A window of this process, described as another app's.
         private static ApplicationIdentity OwnWindow(IntPtr handle)
         {
