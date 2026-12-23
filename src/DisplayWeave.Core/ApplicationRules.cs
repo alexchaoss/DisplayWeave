@@ -48,9 +48,14 @@ namespace DisplayWeave
         public static string StableClass(string windowClass)
         {
             if (String.IsNullOrEmpty(windowClass)) return windowClass ?? String.Empty;
-            string stable = Regex.Replace(windowClass, @"\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}?", "*");
-            stable = Regex.Replace(stable, @"^(WindowsForms10\..+\.app\.0)\.[^.]+$", "$1.*");
-            return Regex.Replace(stable, @"^(Afx|ATL):[0-9A-Fa-f:]+$", "$1:*");
+            // Most classes have no such part, and this runs for every window on every tick: a pattern is only tried on a
+            // class that could match it.
+            string stable = windowClass.IndexOf('-') < 0 ? windowClass
+                : Regex.Replace(windowClass, @"\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}?", "*");
+            if (stable.StartsWith("WindowsForms10.", StringComparison.Ordinal))
+                return Regex.Replace(stable, @"^(WindowsForms10\..+\.app\.0)\.[^.]+$", "$1.*");
+            return stable.StartsWith("Afx:", StringComparison.Ordinal) || stable.StartsWith("ATL:", StringComparison.Ordinal)
+                ? Regex.Replace(stable, @"^(Afx|ATL):[0-9A-Fa-f:]+$", "$1:*") : stable;
         }
 
         public override string ToString()
