@@ -71,23 +71,47 @@ namespace DisplayWeave
             catch (Exception ex) { ActivityLog.Write("The rules' last-used dates could not be saved: " + ex.Message); }
         }
 
-        // Returns what happened to rules whose pinned region the saved layout no longer has, or null.
+        // Returns what happened to rules whose layout moved to another display or no longer has their region, or null.
         public string SaveLayout()
         {
-            string unpinned = null;
+            string changed = null;
             Write(delegate
             {
                 LayoutSettings saved = LayoutToSave();
                 saved.Save(LayoutPath);
-                unpinned = UnpinMissingRegions(saved);
-                if (unpinned != null) Rules.Save(RulesPath);
+                changed = UpdateRules(saved);
+                if (changed != null) Rules.Save(RulesPath);
             });
-            return unpinned;
+            return changed;
         }
 
         public void Save()
         {
-            Write(delegate { LayoutSettings saved = LayoutToSave(); saved.Save(LayoutPath); UnpinMissingRegions(saved); Rules.Save(RulesPath); });
+            Write(delegate { LayoutSettings saved = LayoutToSave(); saved.Save(LayoutPath); UpdateRules(saved); Rules.Save(RulesPath); });
+        }
+
+        private string UpdateRules(LayoutSettings saved)
+        {
+            string moved = MoveRulesWithLayout(saved), unpinned = UnpinMissingRegions(saved);
+            return moved == null ? unpinned : unpinned == null ? moved : moved + " " + unpinned;
+        }
+
+        // A rule names its layout's display as well as its region, and is not used on any other. When the user moves the
+        // layout to another display, the rules of its regions go with it.
+        private string MoveRulesWithLayout(LayoutSettings saved)
+        {
+            int moved = 0;
+            foreach (ApplicationRule rule in Rules.Rules)
+            {
+                if (rule.Action == ApplicationAction.Ignore || !rule.AppliesTo(saved.ProfileName) || Same(rule.MonitorDevice, saved.MonitorDevice) ||
+                    !(String.IsNullOrEmpty(rule.ZoneId) || saved.Zones.Exists(delegate(Zone zone) { return zone.Id == rule.ZoneId; }))) continue;
+                rule.MonitorDevice = saved.MonitorDevice;
+                moved++;
+            }
+            if (moved == 0) return null;
+            string message = moved + (moved == 1 ? " app rule" : " app rules") + " moved with the layout to display " + saved.MonitorDevice + ".";
+            ActivityLog.Write(message);
+            return message;
         }
 
         // Splitting or merging regions gives them new identities. The active profile's Force and Maximize rules pinned to a
@@ -120,10 +144,10 @@ namespace DisplayWeave
 
         public string ApplyLayout()
         {
-            string unpinned = SaveLayout();
+            string changed = SaveLayout();
             Engine.Resume();
             Tick();
-            return "Layout saved and applied. Apps can now maximize or go fullscreen in their current region." + (unpinned == null ? String.Empty : " " + unpinned);
+            return "Layout saved and applied. Apps can now maximize or go fullscreen in their current region." + (changed == null ? String.Empty : " " + changed);
         }
 
         public string ApplySavedRules()

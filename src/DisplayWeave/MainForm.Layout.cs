@@ -245,15 +245,15 @@ namespace DisplayWeave
             if (showResult || layoutDirty) service.KeepFit();
             try
             {
-                string unpinned = null;
+                string changed = null;
                 if (showResult)
                 {
                     notice = service.ApplyLayout();
                     lastEngineError = fullscreen.LastMessage;
                 }
-                else if ((unpinned = service.SaveLayout()) != null) notice = unpinned;
-                // Rules whose region was split or merged now show their new target.
-                if (showResult || unpinned != null) RefreshRules();
+                else if ((changed = service.SaveLayout()) != null) notice = changed;
+                // Rules that moved with the layout, or whose region was split or merged, now show their new target.
+                if (showResult || changed != null) RefreshRules();
                 SetLayoutState("Saved" + (showResult ? " and applied" : "") + " · " + settings.Zones.Count + " regions · " + settings.GridStepPixels + " px grid", false);
             }
             catch (IOException ex)
