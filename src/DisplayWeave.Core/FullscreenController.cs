@@ -110,7 +110,8 @@ namespace DisplayWeave
             ruleProblems.Clear();
             readyApps.Clear();
             List<Rectangle> layoutRegions;
-            bool validLayout = RegionGeometry.TryResolveLayout(layout, out layoutRegions);
+            DisplayMonitor display;
+            bool validLayout = RegionGeometry.TryResolveLayout(layout, out layoutRegions, out display);
             string layoutKey = null;
             if (validLayout) validLayout = HelperProtocol.TrySerializeRegions(layoutRegions, layoutRegions[0], out layoutKey);
             string problem = String.Empty;
@@ -129,17 +130,17 @@ namespace DisplayWeave
             TickSessions(rules, layout, validLayout, layoutRegions, layoutKey);
             if (!Paused && validLayout && windows != null)
             {
-                ReturnUnruledMaximized(rules, layout);
-                TickWindows(windows, rules, layout, layoutRegions);
+                ReturnUnruledMaximized(rules, layout, layoutRegions);
+                TickWindows(windows, rules, layout, layoutRegions, display);
             }
             SaveJournal();
         }
 
         // Decides, for each listed window, whether it is left alone, fitted from outside or handled by its helper.
-        private void TickWindows(IEnumerable<WindowCandidate> windows, ApplicationRules rules, LayoutSettings layout, List<Rectangle> layoutRegions)
+        private void TickWindows(IEnumerable<WindowCandidate> windows, ApplicationRules rules, LayoutSettings layout, List<Rectangle> layoutRegions,
+            DisplayMonitor selected)
         {
-            DisplayMonitor selected = DisplayMonitor.Find(layout.MonitorDevice);
-            Rectangle area = selected == null ? Rectangle.Empty : (layout.UseWorkArea ? selected.WorkingArea : selected.Bounds);
+            Rectangle area = layout.UseWorkArea ? selected.WorkingArea : selected.Bounds;
             List<WindowCandidate> candidates = new List<WindowCandidate>(windows);
             IntPtr foreground = GetForegroundWindow();
             candidates.Sort(delegate(WindowCandidate left, WindowCandidate right)
@@ -170,7 +171,7 @@ namespace DisplayWeave
                     if (secondary) existing = null;
                     ApplicationRule rule = MatchingRule(rules, identity, layout);
                     Rectangle region;
-                    bool resolved = RegionGeometry.TryResolveRegion(rule, layout, out region);
+                    bool resolved = RegionGeometry.TryFindRegion(rule, layout, layoutRegions, out region);
                     RegionControlMode mode = AutomaticRegionPolicy.Decide(layout.AutomaticRegions, Paused,
                         released.Contains(identity.ProcessKey), rule == null ? (ApplicationAction?)null : rule.Action, resolved);
                     // A Force or Maximize rule that pins no region (empty ZoneId) handles the app in whichever region it is
@@ -214,7 +215,7 @@ namespace DisplayWeave
                         else AttachCore(identity, region, false, false, layoutRegions);
                         continue;
                     }
-                    if (selected == null || !AutomaticCandidate(identity)) { Disable(existing); continue; }
+                    if (!AutomaticCandidate(identity)) { Disable(existing); continue; }
                     Rectangle currentBounds, restoredBounds;
                     bool expanded, minimized;
                     if (!TryReadWindowState(identity.Handle, selected.Bounds, existing, out currentBounds,

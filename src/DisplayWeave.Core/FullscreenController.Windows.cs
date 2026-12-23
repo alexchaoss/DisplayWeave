@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -10,6 +11,12 @@ namespace DisplayWeave
     {
         public static bool TryInspect(IntPtr handle, out ApplicationIdentity identity, out string error)
         {
+            return TryInspect(handle, null, out identity, out error);
+        }
+
+        // shellProcesses: ShellProcessIds read just before, for a caller that inspects many windows; null reads them now.
+        internal static bool TryInspect(IntPtr handle, HashSet<uint> shellProcesses, out ApplicationIdentity identity, out string error)
+        {
             identity = null;
             error = String.Empty;
             uint pid;
@@ -18,11 +25,11 @@ namespace DisplayWeave
             { error = "Select a visible application main window."; return false; }
             if (pid == OwnProcessId)
             { error = "Select another application."; return false; }
-            return TryIdentify(handle, out identity, out error);
+            return TryIdentify(handle, out identity, out error, shellProcesses);
         }
 
         // Also reads a window that is hidden or owned by another one for now: DisplayWeave may still owe it its title bar.
-        internal static bool TryIdentify(IntPtr handle, out ApplicationIdentity identity, out string error)
+        internal static bool TryIdentify(IntPtr handle, out ApplicationIdentity identity, out string error, HashSet<uint> shellProcesses = null)
         {
             identity = null;
             error = String.Empty;
@@ -34,7 +41,7 @@ namespace DisplayWeave
             string cls = className.ToString();
             // A folder window may run in the shell's process; it is only ever moved from outside, never hooked.
             bool folder = ShellProcessProtection.IsFolderWindow(cls);
-            if (!folder && (ShellProcessProtection.IsShellProcessId(pid) || ShellProcessProtection.IsExcludedWindowClass(cls)))
+            if (!folder && (ShellProcessProtection.IsExcludedWindowClass(cls) || (shellProcesses ?? ShellProcessProtection.ShellProcessIds()).Contains(pid)))
             { error = ShellProcessProtection.RejectionMessage; return false; }
             if (cls.Length == 0) { error = "The application window class could not be read."; return false; }
             IntPtr process = OpenProcess(0x1000, false, pid);

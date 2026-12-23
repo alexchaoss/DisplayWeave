@@ -280,7 +280,7 @@ namespace DisplayWeave
         }
 
         // Windows no longer fitted by a rule or the automatic fallback go back to filling their monitor.
-        private void ReturnUnruledMaximized(ApplicationRules rules, LayoutSettings layout)
+        private void ReturnUnruledMaximized(ApplicationRules rules, LayoutSettings layout, List<Rectangle> layoutRegions)
         {
             foreach (MaximizedFit fit in new List<MaximizedFit>(maximized.Values))
             {
@@ -294,7 +294,7 @@ namespace DisplayWeave
                     {
                         ApplicationRule rule = MatchingRule(rules, current, layout);
                         Rectangle region;
-                        bool resolved = RegionGeometry.TryResolveRegion(rule, layout, out region);
+                        bool resolved = RegionGeometry.TryFindRegion(rule, layout, layoutRegions, out region);
                         RegionControlMode mode = AutomaticRegionPolicy.Decide(layout.AutomaticRegions, false, released.Contains(current.ProcessKey),
                             rule == null ? (ApplicationAction?)null : rule.Action, resolved);
                         // A Force or Maximize rule that pins no region keeps the fit in the app's current region, like automatic.

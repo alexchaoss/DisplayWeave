@@ -63,11 +63,12 @@ namespace DisplayWeave
         public static List<WindowCandidate> ListWindows()
         {
             List<WindowCandidate> result = new List<WindowCandidate>();
+            HashSet<uint> shellProcesses = ShellProcessProtection.ShellProcessIds();
             EnumWindowsDelegate callback = delegate(IntPtr handle, IntPtr parameter)
             {
                 string title;
                 ApplicationIdentity identity;
-                if (IsEligible(handle, out title, out identity)) result.Add(new WindowCandidate { Handle = handle, Title = title, Identity = identity });
+                if (IsEligible(handle, shellProcesses, out title, out identity)) result.Add(new WindowCandidate { Handle = handle, Title = title, Identity = identity });
                 return true;
             };
             Native.EnumWindows(callback, IntPtr.Zero);
@@ -114,7 +115,7 @@ namespace DisplayWeave
             return String.IsNullOrWhiteSpace(description) ? file : description.Trim() + "  (" + file + ")";
         }
 
-        private static bool IsEligible(IntPtr handle, out string title, out ApplicationIdentity identity)
+        private static bool IsEligible(IntPtr handle, HashSet<uint> shellProcesses, out string title, out ApplicationIdentity identity)
         {
             title = String.Empty;
             identity = null;
@@ -138,7 +139,7 @@ namespace DisplayWeave
             if (title.Length == 0) return false;
             // Excludes the shell process except its folder windows, which are only ever moved from outside.
             string rejection;
-            return FullscreenController.TryInspect(handle, out identity, out rejection);
+            return FullscreenController.TryInspect(handle, shellProcesses, out identity, out rejection);
         }
 
         private static string ReadClassName(IntPtr handle)

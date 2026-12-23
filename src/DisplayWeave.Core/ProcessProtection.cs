@@ -78,24 +78,28 @@ namespace DisplayWeave
 
         internal static bool IsShellProcessId(uint processId)
         {
-            if (processId == 0) return false;
-            if (OwnsWindow(processId, GetShellWindow()) || OwnsWindow(processId, GetDesktopWindow()) ||
-                OwnsWindow(processId, FindWindow("Shell_TrayWnd", null))) return true;
-            IntPtr previous = IntPtr.Zero;
-            HashSet<IntPtr> seen = new HashSet<IntPtr>();
-            while (true)
-            {
-                IntPtr secondary = FindWindowEx(IntPtr.Zero, previous, "Shell_SecondaryTrayWnd", null);
-                if (secondary == IntPtr.Zero || !seen.Add(secondary)) return false;
-                if (OwnsWindow(processId, secondary)) return true;
-                previous = secondary;
-            }
+            return processId != 0 && ShellProcessIds().Contains(processId);
         }
 
-        private static bool OwnsWindow(uint processId, IntPtr window)
+        // The processes that own the desktop or a taskbar. The shell can restart at any time, so the answer is only kept
+        // while one list of windows is read; loading anything into an app always asks again.
+        internal static HashSet<uint> ShellProcessIds()
+        {
+            HashSet<uint> owners = new HashSet<uint>();
+            AddOwner(owners, GetShellWindow());
+            AddOwner(owners, GetDesktopWindow());
+            AddOwner(owners, FindWindow("Shell_TrayWnd", null));
+            IntPtr secondary = IntPtr.Zero;
+            HashSet<IntPtr> seen = new HashSet<IntPtr>();
+            while ((secondary = FindWindowEx(IntPtr.Zero, secondary, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero && seen.Add(secondary))
+                AddOwner(owners, secondary);
+            return owners;
+        }
+
+        private static void AddOwner(HashSet<uint> owners, IntPtr window)
         {
             uint owner;
-            return window != IntPtr.Zero && GetWindowThreadProcessId(window, out owner) != 0 && owner == processId;
+            if (window != IntPtr.Zero && GetWindowThreadProcessId(window, out owner) != 0 && owner != 0) owners.Add(owner);
         }
 
         [DllImport("user32.dll")] private static extern IntPtr GetShellWindow();
