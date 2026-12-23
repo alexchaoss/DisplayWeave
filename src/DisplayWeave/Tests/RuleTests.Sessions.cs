@@ -40,7 +40,10 @@ namespace DisplayWeave
                         // The fit still ends with the rule.
                         rule.Action = ApplicationAction.Ignore;
                         controller.Tick(windows, rules, layout);
-                        Assert(second.VisibleFrame == primary.WorkingArea, "An ignored second window did not go back to its monitor: " + second.VisibleFrame + ".");
+                        // Its bounds, not its visible frame: on Windows Server 2022 the frame reported here included the invisible border.
+                        Rectangle back = WindowBounds(second.Handle), withBorder = Rectangle.Inflate(primary.WorkingArea, 16, 16);
+                        Assert(back.Contains(primary.WorkingArea) && withBorder.Contains(back), "An ignored second window did not go back to its monitor: " + back +
+                            " with visible frame " + second.VisibleFrame + " instead of " + primary.WorkingArea + " and its border.");
                     }
                 }
             });
