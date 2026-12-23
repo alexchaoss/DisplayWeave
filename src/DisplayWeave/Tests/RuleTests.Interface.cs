@@ -53,6 +53,27 @@ namespace DisplayWeave
             });
         }
 
+        // A setup that was checked and then waited for the window to close.
+        private static void UpdateTests(Action<string, Action> test)
+        {
+            test("A downloaded setup that is gone or cannot be opened is reported and downloaded again", delegate
+            {
+                InSettingsWindow(delegate(MainForm window)
+                {
+                    string gone = Path.Combine(Path.GetTempPath(), "DisplayWeave-" + Guid.NewGuid().ToString("N") + ".exe");
+                    window.UpdateDownloaded(gone, "9.9.8", null);
+                    Assert(window.UpdateNotice.StartsWith("Could not open the DisplayWeave 9.9.8 setup: ") && window.UpdateNotice.EndsWith("downloaded again at the next check."),
+                        "A missing setup was not reported: " + window.UpdateNotice);
+                    Assert(window.NextUpdateCheck <= DateTime.UtcNow, "A missing setup is not downloaded again soon.");
+                    Directory.CreateDirectory(gone); // opening a folder as a file is refused with "access denied"
+                    try { window.UpdateDownloaded(gone, "9.9.9", null); }
+                    finally { Directory.Delete(gone); }
+                    Assert(window.UpdateNotice.StartsWith("Could not open the DisplayWeave 9.9.9 setup: "), "A refused setup was not reported: " + window.UpdateNotice);
+                    Assert(window.NextUpdateCheck > DateTime.UtcNow.AddMinutes(50), "A refused setup is downloaded again every minute.");
+                });
+            });
+        }
+
         // Lets the window's timer run until the condition holds, for up to five seconds.
         private static bool WaitFor(Func<bool> condition)
         {

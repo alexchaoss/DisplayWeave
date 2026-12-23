@@ -37,6 +37,7 @@ namespace DisplayWeave
                 EditingTests(test);
                 FittingTests(test);
                 InterfaceTests(test);
+                UpdateTests(test);
             }
             finally
             {
