@@ -8,7 +8,7 @@ using System.Windows.Forms;
 // like any app (it never inspects its own process). That script builds it into test-results; it is never packaged.
 // Commands, one per line on standard input: "hang <ms>" stops reading messages for that long, "maximize",
 // "fullscreen" (borderless, covering its monitor), "screen" (reports the monitor it sees), "second" (opens another,
-// maximized window), "moves" (how often that one was moved or resized), and "exit" closes it.
+// maximized window), "moves" (how often that one was moved or resized), "hide", "show", and "exit" closes it.
 // Standard input closing also closes it, so a stopped test leaves no window behind.
 internal sealed class TargetWindow : Form
 {
@@ -76,6 +76,8 @@ internal sealed class TargetWindow : Form
             Reply("second " + second.Handle.ToInt64());
         }
         else if (command == "moves") Reply("moves " + second.moves);
+        else if (command == "hide") { Hide(); Reply("hidden"); }
+        else if (command == "show") { Show(); Reply("shown"); }
         else Reply("unknown " + command);
     }
 

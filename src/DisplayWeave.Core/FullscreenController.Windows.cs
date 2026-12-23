@@ -16,8 +16,19 @@ namespace DisplayWeave
             if (handle == IntPtr.Zero || !IsWindow(handle) || !IsWindowVisible(handle) || GetAncestor(handle, 2) != handle ||
                 GetWindow(handle, 4) != IntPtr.Zero || GetWindowThreadProcessId(handle, out pid) == 0)
             { error = "Select a visible application main window."; return false; }
-            if (pid == OwnProcessId || pid <= 4)
+            if (pid == OwnProcessId)
             { error = "Select another application."; return false; }
+            return TryIdentify(handle, out identity, out error);
+        }
+
+        // Also reads a window that is hidden or owned by another one for now: DisplayWeave may still owe it its title bar.
+        internal static bool TryIdentify(IntPtr handle, out ApplicationIdentity identity, out string error)
+        {
+            identity = null;
+            error = String.Empty;
+            uint pid;
+            if (GetWindowThreadProcessId(handle, out pid) == 0) { error = "This window is closed."; return false; }
+            if (pid <= 4) { error = "Select another application."; return false; }
             StringBuilder className = new StringBuilder(256);
             GetClassName(handle, className, className.Capacity);
             string cls = className.ToString();

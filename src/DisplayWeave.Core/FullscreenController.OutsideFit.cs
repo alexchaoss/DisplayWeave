@@ -288,7 +288,9 @@ namespace DisplayWeave
                 {
                     ApplicationIdentity current;
                     string error;
-                    if (Inspect(fit.Target.Handle, out current, out error) && current.Key == fit.Target.Key)
+                    // A borderless window that is hidden for now is still owed its title bar; other fits start over once shown.
+                    if ((fit.Styled ? TryIdentify(fit.Target.Handle, out current, out error) : Inspect(fit.Target.Handle, out current, out error)) &&
+                        current.Key == fit.Target.Key)
                     {
                         ApplicationRule rule = MatchingRule(rules, current, layout);
                         Rectangle region;
@@ -316,8 +318,8 @@ namespace DisplayWeave
             {
                 ApplicationIdentity current;
                 string error;
-                if (!Inspect(fit.Target.Handle, out current, out error) || current.Key != fit.Target.Key)
-                    ReleaseHost(fit); // a window the engine cannot inspect (its own, or gone) still needs its host torn down
+                if (!TryIdentify(fit.Target.Handle, out current, out error) || current.Key != fit.Target.Key)
+                    ReleaseHost(fit); // a window that is gone still needs its host torn down
                 else if (!ReturnToMonitor(fit))
                 {
                     kept.Add(fit); // stays journaled, so a resume or the next start gives its title bar back

@@ -24,6 +24,7 @@ public static class OutsideFitFixture {
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
     [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     public static Rectangle Bounds(IntPtr window) {
         Rect r; return GetWindowRect(window, out r) ? Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom) : Rectangle.Empty;
@@ -82,14 +83,14 @@ function New-Rule($service, [IntPtr]$window, [string]$Action) {
     $rule
 }
 
-# One tick over the stand-in window only, and its second window if given: with a rule of the given action for region 1,
-# the service's own saved rules (-Saved), or no rule.
+# One tick over the stand-in window only, and its second window if given; a hidden window is not listed, as in the app.
+# With a rule of the given action for region 1, the service's own saved rules (-Saved), or no rule.
 function Invoke-Tick($service, [IntPtr]$window, [string]$Action, [switch]$Saved, [IntPtr]$Second = [IntPtr]::Zero) {
     $rules = New-Object DisplayWeave.ApplicationRules
     if ($Saved) { $rules = $service.Rules }
     elseif ($Action) { $rules.Put((New-Rule $service $window $Action)) }
     $candidates = @(foreach ($handle in @($window, $Second)) {
-        if ($handle -eq [IntPtr]::Zero) { continue }
+        if (![OutsideFitFixture]::IsWindowVisible($handle)) { continue }
         $candidate = New-Object DisplayWeave.WindowCandidate
         $candidate.Handle = $handle; $candidate.Title = 'Test target'; $candidate.Identity = Get-Identity $handle
         $candidate
@@ -236,6 +237,29 @@ Test-Scenario 'Borderless in region: a window not responding at the pause is res
     Invoke-Tick $service.Value $target.Window
     Wait-Restored $target.Window $target.Original 'Once it answered again'
     if ((Get-JournalCount $target.Data) -ne 0) { throw 'The journal kept the window after its title bar came back.' }
+}
+
+Test-Scenario 'Borderless in region: a window hidden for a while keeps what it is owed, shown again or not' {
+    param($target, $service)
+    $service.Value = New-Service $target.Data
+    $rule = New-Rule $service.Value $target.Window BorderlessInRegion
+    $service.Value.Rules.Put($rule)
+    Invoke-Tick $service.Value $target.Window -Saved
+    Wait-Borderless $target.Window (Get-Region $service.Value)
+    Send-Command $target 'hide' 'hidden' | Out-Null
+    foreach ($i in 1..3) { Invoke-Tick $service.Value $target.Window -Saved }
+    if ((Get-JournalCount $target.Data) -ne 1) { throw 'The hidden window was forgotten.' }
+    Send-Command $target 'show' 'shown' | Out-Null
+    Invoke-Tick $service.Value $target.Window -Saved
+    $service.Value.Engine.Pause()
+    Wait-Restored $target.Window $target.Original 'After it was hidden, shown and paused'
+    $service.Value.Engine.Resume()
+    Invoke-Tick $service.Value $target.Window -Saved
+    Wait-Borderless $target.Window (Get-Region $service.Value)
+    Send-Command $target 'hide' 'hidden' | Out-Null
+    $service.Value.Engine.Pause()
+    Wait-Restored $target.Window $target.Original 'After a pause while hidden'
+    if ((Get-JournalCount $target.Data) -ne 0) { throw 'The journal kept a restored window.' }
 }
 
 Test-Scenario 'Borderless in region: the next start restores a window a killed controller left borderless' {
