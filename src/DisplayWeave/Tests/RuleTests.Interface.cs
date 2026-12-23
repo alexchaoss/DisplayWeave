@@ -26,6 +26,21 @@ namespace DisplayWeave
                     Assert(engine.Paused, "Handling resumed although the user had paused it.");
                 });
             });
+            test("While DisplayWeave waits for the display, its messages name the button that ends the wait", delegate
+            {
+                InSettingsWindow(delegate(MainForm window)
+                {
+                    Assert(FindButton(window, "Save layout") != null && FindButton(window, "Use this display size") == null, "The Save layout button is not there.");
+                    SendMessage(window.Handle, 0x007E, IntPtr.Zero, IntPtr.Zero); // WM_DISPLAYCHANGE
+                    string changed = ActivityLog.Tail(1)[0];
+                    window.ResumeHandling(); // as the Resume button, the tray menu and the shortcut do
+                    string resumed = ActivityLog.Tail(1)[0];
+                    Assert(window.Service.Engine.Paused && changed != resumed, "Resume handling did not say that it waits for the display.");
+                    Assert(FindButton(window, "Use this display size") != null && FindButton(window, "Save layout") == null, "The button does not offer the display's size.");
+                    Assert(changed.EndsWith("choose Use this display size.") && resumed.EndsWith("choose Use this display size."),
+                        "A message names another button: " + changed + " / " + resumed);
+                });
+            });
             test("Handling goes on when a sign-out is cancelled, and stops when the session ends", delegate
             {
                 InSettingsWindow(delegate(MainForm window)
@@ -72,6 +87,18 @@ namespace DisplayWeave
                     Assert(window.NextUpdateCheck > DateTime.UtcNow.AddMinutes(50), "A refused setup is downloaded again every minute.");
                 });
             });
+        }
+
+        private static System.Windows.Forms.Button FindButton(System.Windows.Forms.Control parent, string text)
+        {
+            foreach (System.Windows.Forms.Control control in parent.Controls)
+            {
+                System.Windows.Forms.Button button = control as System.Windows.Forms.Button;
+                if (button != null && button.Text == text) return button;
+                button = FindButton(control, text);
+                if (button != null) return button;
+            }
+            return null;
         }
 
         // Lets the window's timer run until the condition holds, for up to five seconds.

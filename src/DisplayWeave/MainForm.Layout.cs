@@ -276,7 +276,7 @@ namespace DisplayWeave
         }
 
         // Resume, unless waiting for the display: regions of the temporary display size would squeeze the apps.
-        private void ResumeHandling()
+        internal void ResumeHandling()
         {
             if (!displayWait.IsEmpty) { ReportDisplayWait(); return; }
             SaveLayout(true);
@@ -285,7 +285,7 @@ namespace DisplayWeave
         private void ReportDisplayWait()
         {
             Report("Region handling resumes by itself when the display is back to " + displayWait.Width.ToString("N0") + " × " +
-                displayWait.Height.ToString("N0") + ". To use the display as it is now, choose Save layout.");
+                displayWait.Height.ToString("N0") + ". To use the display as it is now, choose " + UseThisSize + ".");
         }
 
         // Resumes once the display is back to the size the layout was made for, after a change such as a game in

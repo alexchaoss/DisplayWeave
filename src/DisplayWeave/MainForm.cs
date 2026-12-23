@@ -345,7 +345,7 @@ namespace DisplayWeave
                     displayWait = rulerLayout.Area;
                     displayWaitSince = DateTime.UtcNow;
                     Report("The display changed, as a game in exclusive fullscreen does. Region handling is paused and resumes when the display is back to " +
-                        displayWait.Width.ToString("N0") + " × " + displayWait.Height.ToString("N0") + ". To use the display as it is now, choose Use this display size.");
+                        displayWait.Width.ToString("N0") + " × " + displayWait.Height.ToString("N0") + ". To use the display as it is now, choose " + UseThisSize + ".");
                 }
                 else BeginInvoke((Action)DisplayChangedForGood);
             }

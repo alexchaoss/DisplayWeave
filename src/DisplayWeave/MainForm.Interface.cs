@@ -15,6 +15,7 @@ namespace DisplayWeave
         private readonly ToolTip hints = new ToolTip();
         private TabPage statusPage;
         private Button saveLayout;
+        private const string UseThisSize = "Use this display size"; // saveLayout while waiting for the display
 
         private void BuildInterface()
         {
@@ -83,7 +84,7 @@ namespace DisplayWeave
             actionFeedback.Cursor = Cursors.Hand;
             actionFeedback.AccessibleName = "Latest activity. Click for status details.";
             actionFeedback.Click += delegate { pages.SelectedTab = statusPage; };
-            // While waiting for the display it reads Use this display size: the layout is saved for the display as it is now.
+            // While waiting for the display it reads UseThisSize: the layout is saved for the display as it is now.
             var save = saveLayout = Button("Save layout", delegate { EndDisplayWait(); SaveLayout(true); });
             save.BackColor = Color.FromArgb(34, 99, 176);
             save.ForeColor = Color.White;
